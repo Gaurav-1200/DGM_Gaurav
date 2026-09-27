@@ -1,123 +1,90 @@
-# Problem Statement: Efficient and Natural Real-Time Voice Agents
 
-## 1. Motivation
+# BhaavSetu: Learning a Compact Paralinguistic Latent Interface for Modular Conversational Agents
 
-There has been a noticeable shift from text-based AI assistants towards systems that can interact with people more naturally through voice, video, and avatars. Companies such as [Tavus](https://www.tavus.io/) and [1mind](https://www.1mind.com/) are working in this direction, with AI agents that can listen, respond in real time, and present themselves through a visual avatar.
+**Course Project Proposal — Deep Generative Models**
 
-I find this direction interesting because it makes AI interaction feel much closer to a conversation with another person. At the same time, most of these systems rely on fairly large hosted models and infrastructure. This makes it difficult to experiment with the individual components, control the compute cost, or adapt the system to a specific hardware budget. Language support is another area that can be improved. Many of these systems are primarily focused on English and tend to use characters and visual identities that are not very representative of Indian users.
+## 1. The Use Case & Vision
 
-My long-term motivation is to build something in this direction, but using components that I can control and replace. Ideally, the system should allow different model sizes to be used depending on the available compute, support Indic languages, and eventually have Indian voices and avatars. For this project, I want to start with one of the core problems that comes up in such a system: **how to retain the way a person speaks when their speech is converted into text and passed to a language model.**
+The paradigm of human-computer interaction is rapidly shifting from turn-based text chats to real-time, face-to-face conversational agents. Startups like Tavus, Workmate, and 1mind are already pioneering "AI humans" multimodal video agents that use visual and acoustic cues to converse with emotional intelligence and low latency.
 
----
+However, this cutting-edge ecosystem is currently optimized for the West. The voices, visual avatars, and native language capabilities rarely reflect the Indian demographic. My long-term vision is to understand those systems thoruoghly and then build a fully localized, real-time multimodal agent adapted to Indian needs: an AI avatar that natively speaks Indic languages, looks culturally representative, and deeply understands the paralinguistic nuances of how Indian users speak (for example, catching the subtle urgency or sarcasm in a Hindi-English mixed sentence).
 
-## 2. Existing Systems
+Consider a user returning home and saying to their screen: *"Oh great. Another meeting got added for tomorrow."* Depending on the delivery, this is either genuine excitement or exhausted sarcasm. An intelligent Indian AI avatar must capture this acoustic emotion, adjust its textual reasoning, dynamically alter its synthetic voice delivery, and physically reflect that emotion in its facial expressions, all in real-time.
 
-A common way of building a voice assistant is to connect several models together:
+## 2. Related Prior Work
 
-**Speech → ASR → LLM → TTS → Speech**
+There are two major paradigms in the field of multimodal conversational agents.
 
-For example, the speech recognition model converts the user's audio into text, the language model generates a response, and a text-to-speech model converts that response back into audio.
+**The Modular Text Cascade (Speech → ASR → LLM → TTS → Avatar)**
+The traditional method connects independent foundation models via text transcripts.
 
-This approach is still useful because the components are independent. The LLM can be changed without retraining the speech models, tools and retrieval systems can be added around the text interface, and each component can be evaluated separately.
+* *The advantage:* Modularity. I can easily swap the ASR for an Indic-specific model like IndicVoices, upgrade the LLM whenever a smarter one is released, or run the ASR on-device while deferring heavy LLM compute to the cloud.
+* *The Text Bottleneck:* Once speech is converted to text, crucial paralinguistic features (emotion, hesitation, emphasis) are permanently discarded. The LLM generates an affect-blind response, the TTS invents a generic prosody from scratch, and the visual avatar receives no emotional cue to animate.
+* Some systems try to fix this by having the ASR append a text tag like `[user sounds angry]`. However, this is lossy at times and cannot capture the continuous, nuanced spectrum of human voice. Moreover, it provides no gradient path to teach the TTS *how* to reply appropriately.
 
-The problem is that speech contains more information than just the words being spoken. The transcript can tell us what the user said, but it may lose things such as emphasis, hesitation, speaking style, or emotional cues. For example, the sentence *"Great, another meeting tomorrow"* can have very different meanings depending on how it is spoken.
+**End-to-End Omni-Models (Speech-to-Speech)**
+To solve the text bottleneck, the open-source community is building end-to-end full-duplex models. For instance, MiniCPM-o 4.5 , Freeze-Omni  are efficient end to end models, yet they are monolithic. I found these to be difficult to train for other languages as well, as they required massive compute for each language, which is expensive and unfeasible for me.
 
-Recent speech-to-speech models try to avoid this text bottleneck by processing speech more directly. They can produce much more natural interactions, but they also tend to be larger and more tightly coupled systems. This makes them harder to combine with an independently chosen LLM, retrieval system, or application-specific tools.
+## 3. Motivation: The BhaavSetu Approach
 
-This leads to the problem I want to explore: **can we keep the modularity of the traditional voice pipeline while retaining some of the information that is lost when speech is reduced to text?**
+I want to explore a fundamental generative modeling and look for ways to keep the cost-effective modularity of the traditional pipeline but introduce a small, learned generative channel that acts as an "information bridge" to fix the text bottleneck
 
----
+By solving this core generative problem, I unlock the best of both worlds. I can retain a modular architecture—allowing me to independently plug in Indic-language ASR models, localized LLMs, and culturally accurate visual avatars—while successfully transmitting the continuous spectrum of the user's emotional state across the entire pipeline. This is the critical enabler for scaling culturally representative, real-time AI avatars without requiring massive compute budgets or monolithic model retraining.
 
-## 3. Proposed Problem
+## 4. Component Overview
 
-The idea is to add a small learned representation to the normal text-based interface.
+For this project, I plan to build BhaavSetu using a disaggregated multimodal architecture built upon frozen foundation models:
 
-Instead of passing only the transcript to the LLM, the system will also extract a compact representation from the original audio. This representation is intended to capture information about *how* the user spoke, such as emphasis, speaking style, or emotional characteristics.
+* **Speech Encoder (Whisper/IndicVoices):** Extracts the text transcript and rich acoustic features from the user's raw audio. Start with English and expand to Indic later.
+* **Paralinguistic Encoder ($q_\phi$):** A small neural network compressing acoustic features into a low-dimensional generative representation ($z$), focusing strictly on *how* the text was spoken.
+* **Language Model (LLM):** A frozen LLM receiving the transcript and the injected paralinguistic representation (via soft prompts) to generate an emotionally appropriate text response.
+* **Expressive Decoder (TTS):** A text-to-speech engine conditioned on $z$ to ensure the final audio matches the conversational context.
+* **Multimodal Avatar:** \[EXTENSION] A real-time, potrait animator driven by audio, content and emotion latent state z. A lightweight motion network which predicts facial keypoints trajectories conditoned on latent representation and expressive audio. 
 
-For example, suppose two users say the same sentence:
+![alt text](BlockDiagram.png)
 
-> "I can't believe you did that."
+## 5. Technical Logical Blocks
 
-One could say it angrily and another could say it jokingly. Their transcripts would be identical, but the appropriate response from an assistant could be quite different.
+I consider the system to be of following major components, a speech encoder (whisper/indicvoices), Paralinguistic Encoder, LLM, TTS and an animation decoder. 
 
-The goal is to retain this difference without having to replace the complete ASR → LLM → TTS pipeline with a large end-to-end speech model.
 
----
+1. **Speech Encoder (Whisper / IndicVoices)** Using frozen speech encoder to process raw input audio. It extracts the text transcript $t$ and acoustic feature vectors $h$.
+2. **Paralinguistic Encoder ($q_\phi$)** Training a probabilistic encoder $q_\phi(z \vert{} h, t)$ to compress acoustic features $h$ into a low-dimensional Gaussian latent space $z$. Optimizing this component using a KL divergence penalty $\beta \cdot \text{KL}(q_\phi(z \vert{} h, t) \Vert{} p(z))$ to control the exact paralinguistic information rate in nats.
+3. **LLM Engine**Passing the text transcript $t$ to a frozen language model. Training a soft-prompt mapping network $g_\psi(z)$ to inject $z$ into the LLM embedding space. The learning objective uses a next-token cross-entropy loss $\ell_{\text{content}}$ on target reply text.
+4. **Expressive TTS Engine**Conditioning a flow-matching text-to-speech decoder on $z$ and generated text. Training the model using a conditional flow-matching loss $\ell_{\text{style}}$. Applying average-velocity distillation (MeanFlow) to compress synthesis into 1–2 sampling steps for real-time latency.
+5. **Animation Decoder**Using an implicit keypoint prediction network driven by audio and $z$. The motion model predicts facial keypoint trajectories. The renderer warps a reference portrait image in real-time to generate matching facial expressions.
 
-## 4. How I Plan to Approach It
+## 6. Tentative Evaluation Criteria
 
-The system will have a few relatively independent components.
+I will define the success of this project by evaluating several dimensions:
 
-First, a pretrained speech encoder such as Whisper or WavLM will process the user's audio. Whisper will provide the transcript, while the acoustic features from the speech encoder will be used to extract information that may not be present in the transcript.
+* **Paralinguistic Responsiveness (Content):** Testing the LLM on a lexical/acoustic conflict set (e.g., sarcastic delivery of neutral text) to ensure text generation reacts to $z$.
+* **Paralinguistic Preservation (Delivery & Visuals):** Measuring how well the output audio and generated avatar expressions match the input's emotional intent using emotion classifiers and F0 contour correlation.
+* **Speaker Leakage Control:** Verifying via cosine similarity that $z$ captures style, not the user's acoustic identity.
+* **Generative Trade-offs:** Plotting the empirical rate-distortion curve (nats vs. emotion accuracy) to determine the exact information budget required.
 
-A small neural network will then convert these acoustic features into a low-dimensional latent representation \(z\). This is the main part that will be trained in the project. The intention is for \(z\) to contain useful paralinguistic information without simply storing the entire speech signal or the speaker's identity.
+**Note:** Some of the learning objectives and evaluation metric stated here can change, as I am not completely sure about the implementation details at this point of time and I have used LLM to get these suggested objectives. I hope I will have better understanding about them while doing the project.
 
-The representation \(z\) will be used in two places. It can be provided to the LLM along with the transcript so that the generated response can take the user's speaking style into account. It can also be provided to the TTS model so that the final response is not always delivered in the same neutral style.
+## 7. Roadmap & Deliverables
 
-![alt text](image.png)
-This image is generated by Gemini.
+I have divided the project into certain milestones for tracking progress easily.My goal would be to achieve phase 1 during this semester.
 
-The overall pipeline is:
+### Phase 1: 
 
-$$
-\text{Audio}
-\rightarrow
-\begin{cases}
-\text{Transcript}\\
-\text{Latent representation }z
-\end{cases}
-\rightarrow
-\text{LLM}
-\rightarrow
-\text{Response text}
-\rightarrow
-\text{TTS conditioned on }z
-\rightarrow
-\text{Speech}.
-$$
+*My focus for this semester is strictly on the generative paralinguistic bridge and its mathematical evaluation.*
 
-The main advantage of keeping the components separate is that the LLM and speech models can still be changed independently. In the future, the same architecture could also be extended with smaller models on the device and larger models in the cloud.
 
----
 
-## 5. A Small Information Bottleneck
+* **Milestone 1:** Establish the text-only baseline (Speech → ASR → LLM → TTS) and the evaluation harness.
+* **Milestone 2:** Implement and train the probabilistic encoder $q_\phi$ and the $\beta$-VAE information bottleneck loop.
+* **Milestone 3:** Train LLM soft-prompt injection ($g_\psi$) and TTS conditioning ($c_\omega$) on synthetic emotional dialogue sets.
+* **Milestone 4:** Perform 1-2 step flow-matching distillation on the TTS decoder to achieve real-time latency.
+* ** Initial End to End Project:** The empirical rate-distortion curve showing paralinguistic transmission rates, ablation studies on decoder distillation, and a real-time browser-based audio demo.
 
-I also want to investigate how much information is actually needed in this additional representation.
+### Phase 2: The Full Vision
 
-The encoder can produce a probability distribution over \(z\),
+*Expanding BhaavSetu into a fully localized, visual, multimodal Indian agent.*
 
-$$
-q_\phi(z|h,t),
-$$
-
-where \(h\) represents the acoustic features and \(t\) is the transcript. A KL-divergence term can be used to limit the amount of information stored in \(z\):
-
-$$
-\mathcal{L}
-=
-\mathcal{L}_{\text{response}}
-+
-\lambda\mathcal{L}_{\text{speech}}
-+
-\beta D_{KL}(q_\phi(z|h,t)\|p(z)).
-$$
-
-Here, the first two terms encourage the representation to be useful for the response and speech generation, while the last term acts as an information constraint.
-
-By changing the strength of this constraint, I can study whether a very small representation is already enough to preserve useful information about how the user spoke.
-
-The main question I want to answer is:
-
-> **How much additional information, beyond the transcript, is needed for a modular voice agent to respond appropriately to the way a user speaks?**
-
----
-
-## 6. Expected Outcome
-
-The first version of the project will focus on the speech encoder, the learned representation, an LLM, and an expressive TTS model. I plan to test the system using examples where the same words are spoken in different ways, and compare it against a normal text-only voice pipeline.
-
-The evaluation will look at both sides of the problem: whether the generated response is appropriate for the user's speaking style, and whether the final speech is actually delivered in a corresponding style. Latency and speech quality will also be measured since the eventual goal is real-time interaction.
-
-A longer-term version of the project could turn this into a complete real-time multimodal agent with smaller models running locally, larger models used when required, and a real-time avatar. This would also give me the opportunity to explore Indic languages and Indian voices and avatars.
-
-For this course project, however, the focus will remain on the smaller and more fundamental question of **whether a compact learned representation can help bridge the information lost between speech recognition, language generation, and speech synthesis.**
+* **Indic Language Expansion:** Replace the foundational components with IndicVoices ASR and localized LLMs to natively support Hindi and regional languages.
+* **Visual Avatar Integration:** Wire the 1-2 step distilled audio output into an off-the-shelf latent lip-sync model to generate real-time, culturally accurate facial expressions.
+* **On-Device Disaggregation:** Port the lightweight components (Encoder, Paralinguistic interface, fast-path small LLM) to TensorRT for edge-device execution.

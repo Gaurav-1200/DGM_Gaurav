@@ -1,0 +1,27 @@
+# Corpus label -> emotion_coarse (emotion2vec+ class space). See Week1.MD
+expresso:
+  default: neutral
+  enunciated: neutral
+  happy: happy
+  laughing: happy
+  sad: sad
+  confused: other
+  whisper: other
+
+ravdess:
+  "01": neutral   # neutral
+  "02": neutral   # calm
+  "03": happy
+  "04": sad
+  "05": angry
+  "06": fearful
+  "07": disgusted
+  "08": surprised
+
+cremad:
+  NEU: neutral
+  HAP: happy
+  SAD: sad
+  ANG: angry
+  FEA: fearful
+  DIS: disgusted

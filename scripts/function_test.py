@@ -1,3 +1,5 @@
+# File for checking individual operation separately before integrating in code.
+
 from datasets import load_dataset, Audio
 import numpy as np, torch, soundfile as sf
 from vocos import Vocos
@@ -33,3 +35,8 @@ def load_wavlm_model():
     model = WavLMModel.from_pretrained("/group-volume/g.gaurav0/wavlm-large").to(device).eval()
     print(processor)
     print(model)
+
+
+# load_wavlm_model()
+# reconstruction_from_mel24()
+# loading_dataset_from_dir()

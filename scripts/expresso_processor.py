@@ -22,6 +22,8 @@ HF_CONFIG = "read"
 CORPUS = "expresso"
 LANG = "en"
 
+DATA_DIR = "/group-volume/g.gaurav0/expresso/read"
+
 KEEP_STYLES = ["default", "confused", "enunciated", "happy", "laughing", "sad", "whisper"]
 MIN_DUR_S = 1.0
 MAX_DUR_S = 15.0
@@ -151,7 +153,18 @@ def main():
     missing = set(KEEP_STYLES) - set(style_map)
     assert not missing, f"no emotion_coarse mapping for styles {missing} in {STYLE_MAP_PATH}"
 
-    ds = load_dataset(HF_NAME, HF_CONFIG, split="train").cast_column("audio", Audio(decode=False))
+    # ds = load_dataset(HF_NAME, HF_CONFIG, split="train").cast_column("audio", Audio(decode=False))
+    # Loading data from the downloaded dir
+    # FOR SPACE PORTAL
+    ds = load_dataset(
+    "parquet",
+    data_files={
+        "train": f"{DATA_DIR}/train-*.parquet",
+        },
+    split="train",
+    )
+    ds = ds.cast_column("audio", Audio(decode=False))
+
     if LIMIT:
         ds = ds.select(range(min(LIMIT, len(ds))))
     drops = Counter()

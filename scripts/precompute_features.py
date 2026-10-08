@@ -1,0 +1,204 @@
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+
+from transformers import AutoFeatureExtractor, WavLMModel
+import numpy as np
+import soundfile as sf
+import torch
+import torchaudio
+from tqdm import tqdm
+
+CACHE_ROOT = Path("data/cache")
+
+vocos_mel_stft_cache = {}
+
+
+def get_vocos_mel_spectrogram(
+    waveform,
+    n_fft=1024,
+    n_mel_channels=100,
+    target_sample_rate=24000,
+    hop_length=256,
+    win_length=1024,
+):
+    device = waveform.device
+    key = f"{n_fft}_{n_mel_channels}_{target_sample_rate}_{hop_length}_{win_length}_{device}"
+    if key not in vocos_mel_stft_cache:
+        vocos_mel_stft_cache[key] = torchaudio.transforms.MelSpectrogram(
+            sample_rate=target_sample_rate,
+            n_fft=n_fft,
+            win_length=win_length,
+            hop_length=hop_length,
+            n_mels=n_mel_channels,
+            power=1,
+            center=True,
+            normalized=False,
+            norm=None,
+        ).to(device)
+    if len(waveform.shape) == 3:
+        waveform = waveform.squeeze(1)  # 'b 1 nw -> b nw'
+
+    assert len(waveform.shape) == 2
+
+    mel = vocos_mel_stft_cache[key](waveform)
+    mel = mel.clamp(min=1e-5).log()
+    return mel
+
+
+
+
+def read_manifest(path, limit=None):
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            rows.append(json.loads(line))
+            if limit is not None and len(rows) >= limit:
+                break
+    return rows
+
+
+def load_wav(path, expected_sr):
+    """Returns a 1-D float32 torch tensor in [-1, 1]."""
+    x, sr = sf.read(path, dtype="float32")
+    assert sr == expected_sr, f"{path}: {sr} Hz, expected {expected_sr}"
+    assert x.ndim == 1, f"{path}: expected mono, got shape {x.shape}"
+    return torch.from_numpy(x)
+
+
+def out_path(feature, utt_id):
+    ext = ".json" if feature == "asr" else ".npy"
+    return CACHE_ROOT / feature / f"{utt_id}{ext}"
+
+
+def save_output(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    if path.suffix == ".json":
+        tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    else:
+        with open(tmp, "wb") as f:
+            np.save(f, np.asarray(value, dtype=np.float16))
+    os.replace(tmp, path)
+
+
+def describe(value):
+    if isinstance(value, dict):
+        return "keys=" + ",".join(value)
+    return f"shape={tuple(value.shape)} dtype={value.dtype}"
+
+
+def load_mel24(device):
+    return None
+
+
+def extract_mel24(row, model, device):
+    """wav24 -> [100, T_mel] log-mel, numpy on CPU"""
+    wav = load_wav(row["wav24"], 24000)
+    wav = wav.unsqueeze(0).to(device)
+    mel = get_vocos_mel_spectrogram(wav)
+    return mel.squeeze(0).cpu().numpy()
+
+
+def load_wavlm_l12(device):
+    # TODO: return whatever extract_wavlm_l12 needs (model + feature extractor), on device, eval mode
+    pass
+
+
+def extract_wavlm_l12(row, model, device):
+    # TODO: wav16 -> [T_50hz, 1024] from hidden_states[12]
+    pass
+
+
+def load_whisper_enc(device):
+    # TODO: Whisper-large-v3 encoder + feature extractor
+    pass
+
+
+def extract_whisper_enc(row, model, device):
+    # TODO: wav16 -> [T_50hz, 1280] last encoder layer, trimmed to the true length
+    pass
+
+
+def load_asr(device):
+    # TODO: faster-whisper large-v3
+    pass
+
+
+def extract_asr(row, model, device):
+    # TODO: wav16 -> {"text_asr": ..., "segments": [...], "wer_vs_ref": ...}
+    pass
+
+
+FEATURES = {
+    "mel24": (load_mel24, extract_mel24),
+    "wavlm_l12": (load_wavlm_l12, extract_wavlm_l12),
+    "whisper_enc": (load_whisper_enc, extract_whisper_enc),
+    "asr": (load_asr, extract_asr),
+}
+
+
+# driver code  ------------------------------
+
+def run(args):
+    rows = []
+    for manifest in args.manifest:
+        rows += read_manifest(manifest)
+    if args.limit is not None:
+        rows = rows[: args.limit]
+
+    load_fn, extract_fn = FEATURES[args.feature]
+    model = load_fn(args.device)
+
+    done = skipped = failed = 0
+    t0 = time.time()
+    for row in rows:
+        path = out_path(args.feature, row["id"])
+        if path.exists() and not args.overwrite:
+            skipped += 1
+            continue
+        try:
+            with torch.inference_mode():
+                value = extract_fn(row, model, args.device)
+        except NotImplementedError:
+            raise
+        except Exception as e:
+            failed += 1
+            print(f"FAIL {row['id']}: {e!r}", flush=True)
+            continue
+        save_output(path, value)
+        done += 1
+        if done <= 3:
+            print(f"{row['id']} dur={row['dur']}s {describe(value)}", flush=True)
+        if done % 200 == 0:
+            rate = done / (time.time() - t0)
+            left = (len(rows) - skipped - failed - done) / rate
+            print(f"{done}/{len(rows)} done, {rate:.1f} utt/s, ~{left / 60:.0f} min left", flush=True)
+
+    print(f"[{args.feature}] done={done} skipped={skipped} failed={failed} "
+          f"total={len(rows)} in {(time.time() - t0) / 60:.1f} min -> {CACHE_ROOT / args.feature}")
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Precompute per-utterance feature caches from manifests.")
+    parser.add_argument("--manifest", nargs="+", required=True, help="One or more manifest .jsonl files")
+    parser.add_argument("--feature", choices=list(FEATURES), required=True, help="Which feature to compute")
+    parser.add_argument("--limit", type=int, default=None, help="Only process the first N utterances")
+    parser.add_argument("--overwrite", action="store_true", help="Recompute even if the output file exists")
+    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    print(args)
+    run(args)
+
+
+if __name__ == "__main__":
+    main()

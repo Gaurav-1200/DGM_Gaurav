@@ -106,13 +106,23 @@ def extract_mel24(row, model, device):
 
 
 def load_wavlm_l12(device):
-    # TODO: return whatever extract_wavlm_l12 needs (model + feature extractor), on device, eval mode
-    pass
+    """returns whatever extract_wavlm_l12 needs (model + feature extractor), on device, eval mode"""
+    processor = AutoFeatureExtractor.from_pretrained("microsoft/wavlm-large")
+    model = WavLMModel.from_pretrained("microsoft/wavlm-large").to(device).eval()
+    return processor, model
 
 
 def extract_wavlm_l12(row, model, device):
-    # TODO: wav16 -> [T_50hz, 1024] from hidden_states[12]
-    pass
+    """wav16 -> [T_50hz, 1024] from hidden_states[12]"""
+    processor, wavlm = model
+    wav = load_wav(row["wav16"], 16000)
+    # Feature extractor expects numpy or lists, so we convert the 1D tensor
+    inputs = processor(wav.numpy(), sampling_rate=16000, return_tensors="pt")
+    input_values = inputs.input_values.to(device)
+
+    outputs = wavlm(input_values, output_hidden_states=True)
+    h12 = outputs.hidden_states[12]
+    return h12.squeeze(0).cpu().numpy()
 
 
 def load_whisper_enc(device):

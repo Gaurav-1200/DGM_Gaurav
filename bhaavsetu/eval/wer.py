@@ -44,3 +44,38 @@ def wer(ref, hyp, whisper_dir=None):
     if not ref_n:
         return 0.0 if not hyp_n else 1.0
     return float(jiwer.wer(ref_n, hyp_n))
+
+def load(device="cuda"):
+    global _model
+    from faster_whisper import WhisperModel
+
+    dev = "cuda" if str(device).startswith("cuda") else "cpu"
+    compute_type = "int8_float16" if dev == "cuda" else "int8"
+    _model = WhisperModel(FASTER_WHISPER_PATH, device=dev, compute_type=compute_type)
+
+
+def transcribe(wav16, language="en"):
+    """16 kHz float32 -> (text, n_dropped_segments). Same settings as the asr cache."""
+    if _model is None:
+        load()
+    segments, _ = _model.transcribe(
+        wav16, language=language, beam_size=1, vad_filter=True, word_timestamps=False
+    )
+    kept, dropped = [], 0
+    for seg in segments:  # generator: transcription happens here
+        if seg.no_speech_prob > NO_SPEECH_THRESHOLD:
+            dropped += 1
+            continue
+        kept.append(seg.text.strip())
+    return " ".join(kept).strip(), dropped
+
+
+def score(pred_wav16, ref):
+    """-> {"wer": float, "text_asr": str, "asr_dropped_segments": int}"""
+    row = ref["row"]
+    text_asr, dropped = transcribe(pred_wav16, language=row.get("lang", "en"))
+    return {
+        "wer": wer(row["text"], text_asr, WHISPER_DIR),
+        "text_asr": text_asr,
+        "asr_dropped_segments": dropped,
+    }

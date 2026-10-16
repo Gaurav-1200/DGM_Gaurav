@@ -151,15 +151,43 @@ def extract_whisper_enc(row, model, device):
     num_frames = math.ceil(len(wav) * 50 / 16000)
     return last_hidden_state[0, :num_frames].float().cpu().numpy()
 
-
 def load_asr(device):
-    # TODO: faster-whisper large-v3
-    pass
+    from faster_whisper import WhisperModel as FasterWhisperModel
+    from bhaavsetu.eval import wer
+
+    device = "cuda" if str(device).startswith("cuda") else "cpu"
+    compute_type = "int8_float16" if device == "cuda" else "int8"
+    model = FasterWhisperModel(FASTER_WHISPER_PATH, device=device, compute_type=compute_type)
+    return model, wer
 
 
 def extract_asr(row, model, device):
-    # TODO: wav16 -> {"text_asr": ..., "segments": [...], "wer_vs_ref": ...}
-    pass
+    """wav16 -> {"text_asr", "segments", "wer_vs_ref", "n_dropped_segments"}"""
+    asr, wer = model
+    wav = load_wav(row["wav16"], 16000)
+    # transcribe() is lazy: nothing runs until the segments generator is consumed
+    segments, _ = asr.transcribe(
+        wav.numpy(), language="en", beam_size=1, vad_filter=True, word_timestamps=False
+    )
+    kept, dropped = [], 0
+    for seg in segments:
+        if seg.no_speech_prob > NO_SPEECH_THRESHOLD:
+            dropped += 1
+            continue
+        kept.append({
+            "start": round(seg.start, 3),
+            "end": round(seg.end, 3),
+            "text": seg.text.strip(),
+            "no_speech_prob": round(seg.no_speech_prob, 4),
+            "avg_logprob": round(seg.avg_logprob, 4),
+        })
+    text_asr = " ".join(s["text"] for s in kept).strip()
+    return {
+        "text_asr": text_asr,
+        "segments": kept,
+        "n_dropped_segments": dropped,
+        "wer_vs_ref": wer.wer(row["text"], text_asr, WHISPER_PATH),
+    }
 
 
 FEATURES = {

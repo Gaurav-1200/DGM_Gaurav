@@ -3,6 +3,7 @@ import json
 import os
 import time
 from pathlib import Path
+import sys
 
 from transformers import AutoFeatureExtractor, WavLMModel
 import numpy as np
@@ -10,8 +11,15 @@ import soundfile as sf
 import torch
 import torchaudio
 from tqdm import tqdm
+from transformers import AutoFeatureExtractor, WavLMModel, WhisperFeatureExtractor, WhisperModel
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 CACHE_ROOT = Path("data/cache")
+WAVLM_PATH = "/group-volume/g.gaurav0/wavlm-large"
+WHISPER_PATH = "/group-volume/g.gaurav0/whisper-large-v3"
+FASTER_WHISPER_PATH = "/group-volume/g.gaurav0/faster-whisper-large-v3"
+NO_SPEECH_THRESHOLD = 0.6
 
 vocos_mel_stft_cache = {}
 
@@ -126,13 +134,22 @@ def extract_wavlm_l12(row, model, device):
 
 
 def load_whisper_enc(device):
-    # TODO: Whisper-large-v3 encoder + feature extractor
-    pass
+    processor = WhisperFeatureExtractor.from_pretrained(WHISPER_PATH)
+    dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
+    encoder = WhisperModel.from_pretrained(WHISPER_PATH, torch_dtype=dtype).encoder.to(device).eval()
+    return processor, encoder, dtype
 
 
 def extract_whisper_enc(row, model, device):
-    # TODO: wav16 -> [T_50hz, 1280] last encoder layer, trimmed to the true length
-    pass
+    """wav16 -> [ceil(N*50/16000), 1280] last encoder layer, trimmed to the true length"""
+    processor, encoder, dtype = model
+    wav = load_wav(row["wav16"], 16000)
+    inputs = processor(wav.numpy(), sampling_rate=16000, return_tensors="pt")
+    input_features = inputs.input_features.to(device, dtype)
+    # the extractor pads to 30 s -> 3000 mel frames -> 1500 encoder frames; everything past the true length is padding
+    last_hidden_state = encoder(input_features).last_hidden_state
+    num_frames = math.ceil(len(wav) * 50 / 16000)
+    return last_hidden_state[0, :num_frames].float().cpu().numpy()
 
 
 def load_asr(device):

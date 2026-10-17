@@ -52,3 +52,45 @@ def load_wav16(path):
     if peak > 1.0 + 1e-3:
         raise ValueError(f"{path}: peak {peak:.3f} > 1, int16 not scaled?")
     return x
+
+
+
+
+# ---------------------------------------------------------------- JSON I/O
+
+def is_scalar(v):
+    return v is None or isinstance(v, (str, bool, int, float, np.integer, np.floating, np.bool_))
+
+
+def to_jsonable(v, ndigits=5):
+    """numpy -> plain python; arrays are rounded so cached contours stay small."""
+    if isinstance(v, (np.bool_,)):
+        return bool(v)
+    if isinstance(v, np.integer):
+        return int(v)
+    if isinstance(v, np.floating):
+        v = float(v)
+    if isinstance(v, float):
+        return None if (v != v) else v  # NaN is not valid JSON
+    if isinstance(v, np.ndarray):
+        return np.round(v.astype(np.float64), ndigits).tolist()
+    if isinstance(v, (list, tuple)):
+        return [to_jsonable(x, ndigits) for x in v]
+    if isinstance(v, dict):
+        return {str(k): to_jsonable(x, ndigits) for k, x in v.items()}
+    return v
+
+
+def save_json(path, obj):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(to_jsonable(obj), ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_json(path):
+    path = Path(path)
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))

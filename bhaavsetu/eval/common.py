@@ -53,8 +53,24 @@ def load_wav16(path):
         raise ValueError(f"{path}: peak {peak:.3f} > 1, int16 not scaled?")
     return x
 
+def load_agent_voice(yaml_path):
+    """configs/agent_voice.yaml -> dict with the yaml fields plus `wav16` (numpy, 16 kHz)."""
+    cfg = yaml.safe_load(Path(yaml_path).read_text(encoding="utf-8"))
+    for key in ("id", "text", "wav16"):
+        if key not in cfg:
+            raise KeyError(f"{yaml_path}: missing '{key}'")
+    agent = dict(cfg)
+    agent["wav16_path"] = cfg["wav16"]
+    agent["wav16"] = load_wav16(cfg["wav16"])
+    return agent
 
 
+def pad_to_min_seconds(wav16, min_s=1.0):
+    """Right-pad with silence to at least `min_s`; returns (wav, was_padded)."""
+    need = int(round(min_s * SR)) - len(wav16)
+    if need <= 0:
+        return wav16, False
+    return np.pad(wav16, (0, need)), True
 
 # ---------------------------------------------------------------- JSON I/O
 

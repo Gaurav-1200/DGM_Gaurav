@@ -1,0 +1,25 @@
+# Environment
+env/
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Data: large and regenerable. Manifests and configs are committed.
+data/raw/
+data/audio*/
+data/cache/
+*.tmp
+
+# Experiment outputs
+runs/
+wandb/
+checkpoints/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Keys
+*.pem

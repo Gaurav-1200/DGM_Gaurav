@@ -1,0 +1,33 @@
+# Python 3.13. Pin versions as packages are installed.
+datasets==5.0.1
+huggingface_hub==1.33.0
+numpy==2.5.3
+PyYAML==6.0.3
+soundfile==0.14.0
+soxr==1.1.0
+#ctranslate2<4.5
+
+# Eval harness (bhaavsetu/eval). Installed on the GPU box; pin each line after it is installed.
+# torch / torchaudio (cu12)      -> utmos (torch.hub), sim, emotion
+# transformers                   -> wer normaliser, sim (WavLMForXVector)
+# jiwer                          -> wer
+# faster-whisper, ctranslate2<4.5 -> wer (driver 535 / CUDA 12.2 box; see NOTES)
+# funasr, modelscope             -> emotion (emotion2vec+ large)
+# pyworld, fastdtw               -> prosody (torchcrepe optional, cross-check only)
+
+# --- v2 (CREMA-D experiments + live demo). Tested together in Python 3.10 (flowavatar venv).
+torch==2.7.1          # +cu118 build on the A6000 box
+transformers==4.51.3  # Ultravox v0.6 remote code is tested against 4.51
+accelerate==1.15.0
+scikit-learn==1.7.1
+librosa==0.10.2.post1
+scipy==1.14.1
+matplotlib==3.9.0
+opencv-python==4.13.0.92
+# demo server
+starlette==1.7.0
+uvicorn==0.42.0
+silero-vad==6.2.3
+kokoro-onnx==0.6.1
+onnxruntime==1.17.1
+httpx==0.28.1         # starlette TestClient (demo/smoke_test.py)

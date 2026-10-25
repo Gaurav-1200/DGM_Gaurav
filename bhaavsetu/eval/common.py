@@ -3,7 +3,6 @@
 Run everything from the repo root; manifest paths are relative to it (same convention as
 scripts/precompute_features.py).
 """
-
 import json
 import os
 from pathlib import Path
@@ -15,13 +14,15 @@ import yaml
 
 SR = 16000  # every judge consumes 16 kHz mono float32 in [-1, 1]
 
+# Model weights: local directory on the GPU box, falling back to the hub id.
 MODEL_ROOT = Path(os.environ.get("BHAAVSETU_MODELS", "/group-volume/g.gaurav0"))
 
 
 def model_path(local_name, hub_id):
-    """`<MODEL_ROOT>/<local_name>` if it exists, else HF id."""
+    """`<MODEL_ROOT>/<local_name>` if it exists, else `hub_id` (download on first use)."""
     local = MODEL_ROOT / local_name
     return str(local) if local.exists() else hub_id
+
 
 def read_manifest(path, limit=None):
     rows = []
@@ -38,6 +39,7 @@ def read_manifest(path, limit=None):
 
 def load_wav16(path):
     """Any wav (24 kHz F5 output, 48 kHz raw, stereo) -> 1-D float32 numpy at 16 kHz in [-1, 1].
+
     No loudness/peak normalisation: judge inputs must get the same treatment for every system,
     and energy is a feature we want to keep.
     """
@@ -52,6 +54,7 @@ def load_wav16(path):
     if peak > 1.0 + 1e-3:
         raise ValueError(f"{path}: peak {peak:.3f} > 1, int16 not scaled?")
     return x
+
 
 def load_agent_voice(yaml_path):
     """configs/agent_voice.yaml -> dict with the yaml fields plus `wav16` (numpy, 16 kHz)."""
@@ -71,6 +74,7 @@ def pad_to_min_seconds(wav16, min_s=1.0):
     if need <= 0:
         return wav16, False
     return np.pad(wav16, (0, need)), True
+
 
 # ---------------------------------------------------------------- JSON I/O
 

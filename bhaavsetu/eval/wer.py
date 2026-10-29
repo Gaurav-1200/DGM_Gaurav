@@ -7,7 +7,6 @@ ASR ceiling (Whisper vs. Expresso transcripts), and should match data/cache/asr/
 `normalize` / `wer` are shared with scripts/precompute_features.py so there is exactly one
 normaliser in the project.
 """
-
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -45,13 +44,16 @@ def wer(ref, hyp, whisper_dir=None):
         return 0.0 if not hyp_n else 1.0
     return float(jiwer.wer(ref_n, hyp_n))
 
+
+# ---------------------------------------------------------------- judge interface
+
 def load(device="cuda"):
     global _model
     from faster_whisper import WhisperModel
 
     dev = "cuda" if str(device).startswith("cuda") else "cpu"
     compute_type = "int8_float16" if dev == "cuda" else "int8"
-    _model = WhisperModel(FASTER_WHISPER_PATH, device=dev, compute_type=compute_type)
+    _model = WhisperModel(FASTER_WHISPER_PATH, device=dev, compute_type=compute_type, device_index=0)
 
 
 def transcribe(wav16, language="en"):

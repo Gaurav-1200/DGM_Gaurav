@@ -82,7 +82,8 @@ def main(argv=None):
     ap.add_argument("--bs", type=int, default=16)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--seed", type=int, default=0)
-    # Contrastive training will be added in subsequent iteration
+    ap.add_argument("--contrast", type=int, default=0, help="negative deliveries per example (0 = CE only)")
+    ap.add_argument("--lam-con", type=float, default=0.1)
     args = ap.parse_args(argv)
 
     random.seed(args.seed)
@@ -106,7 +107,7 @@ def main(argv=None):
 
     log_f = open(out / "log.csv", "w", newline="")
     log = csv.writer(log_f)
-    log.writerow(["step", "ce", "secs"])
+    log.writerow(["step", "ce", "secs"] + (["nce"] if args.contrast else []))
     t0 = time.time()
     for step in range(1, args.steps + 1):
         batch = random.sample(items, args.bs)
@@ -114,6 +115,11 @@ def main(argv=None):
         ids, labels, att = ids.cuda(), labels.cuda(), att.cuda()
         emos = [e["emotion"] for e in batch]
         z = sample_z(bank, emos).cuda()
+        if args.contrast:  # rows: [matched | negative 1 | ... | negative N], each block = the batch
+            negs = [random.sample([x for x in EMOTIONS if x != e], args.contrast) for e in emos]
+            z = torch.cat([z] + [sample_z(bank, [n[j] for n in negs]).cuda() for j in range(args.contrast)])
+            ids, labels, att = ids.repeat(1 + args.contrast, 1), labels.repeat(1 + args.contrast, 1), \
+                att.repeat(1 + args.contrast, 1)
         emb = splice(tok, embed, ids, bridge(z))
         logits = llm(inputs_embeds=emb, attention_mask=att).logits
         B = len(batch)
@@ -123,6 +129,10 @@ def main(argv=None):
                                   ignore_index=-100, reduction="none").view(tgt.shape)  # 0 where masked
         ce = -tok_lp[:B].sum() / mask[:B].sum()
         loss, nce = ce, None
+        if args.contrast:
+            seq = tok_lp.sum(1).view(1 + args.contrast, B).t()  # [B, 1+N] log p(y_e | t, z_j)
+            nce = -torch.log_softmax(seq, 1)[:, 0].mean()
+            loss = ce + args.lam_con * nce
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(bridge.parameters(), 1.0)

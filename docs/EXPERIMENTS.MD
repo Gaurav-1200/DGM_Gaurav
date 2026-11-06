@@ -51,3 +51,20 @@ Observations:
 - The VIB term (λ = 1) barely changes the probe accuracy. Its own linear head scores lower (0.35–0.43) than a post-hoc probe on μ, because the head was trained on noisy z samples.
 - The distortion (prosody MSE) falls overall, from 0.55 to 0.48, but is noisy between 4 and 8 nats, where the extra rate goes into the WavLM block of x.
 
+## E2. Ultravox audio-embedding probe (RQ2, "present")
+
+`scripts/probe_ultravox.py`: mean-pooled Ultravox v0.6 audio-tower output and projector output for all 7,442 clips, with a logistic-regression probe (train speakers → test speakers).
+
+| feature | dim | emo acc | macro-F1 |
+|---|---:|---:|---:|
+| audio tower (fine-tuned Whisper-turbo encoder) | 1280 | 0.648 | 0.649 |
+| projector output (soft tokens the LLM actually sees) | 4096 | 0.539 | 0.540 |
+
+The emotion information is linearly present in the very tokens Llama receives, at about the level of a 16-nat z.
+
+## E3. Teacher dialogues
+
+`scripts/gen_teacher_replies.py --split train`: 89 texts × 6 emotions × 3 samples = 1,602 replies (temperature 0.8), in 210 s.
+
+- **v1 aborted**: the replies contained stage directions (`*concerned expression*`, `(laughs)`). We added a "no stage directions" instruction and a regex strip, then regenerated; 0 stage directions remain.
+

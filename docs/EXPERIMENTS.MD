@@ -68,3 +68,60 @@ The emotion information is linearly present in the very tokens Llama receives, a
 
 - **v1 aborted**: the replies contained stage directions (`*concerned expression*`, `(laughs)`). We added a "no stage directions" instruction and a regex strip, then regenerated; 0 stage directions remain.
 
+## E4. g_ψ soft prompts (RQ2/RQ3-LLM)
+
+- **Aborted run**: the first launch hit an out-of-memory error at step ~40, because it shared the GPU with the VAE sweep and face training. We paused the sweep and relaunched.
+
+`python -m bhaavsetu.train.stage2_softprompt --vae runs/vae/vib_C{1,4,16}/ckpt.pt`: 600 steps, batch 16, lr 3e-4 (one-cycle), k = 8 soft tokens, frozen Llama-3.1-8B-Instruct in bf16 with gradient checkpointing. Each run takes 19 min and peaks at about 35 GB.
+
+| bridge | final train CE | Î held-out, 4 clips (nats) | Î, prototype z | 6-way acc | NLL gain vs anchor-only |
+|---|---:|---:|---:|---:|---:|
+| gpsi_vib_C1 | 0.554 | 0.135 ± 0.036 | 0.161 | 0.351 | 10.1 |
+| gpsi_vib_C4 | 0.553 | 0.171 ± 0.035 | 0.197 | 0.344 | 9.7 |
+| gpsi_vib_C16 | 0.547 | 0.271 ± 0.050 | 0.460 | 0.428 | 10.5 |
+| teacher (tag oracle) | — | 1.485 ± 0.029 | — | 0.888 | — |
+
+The held-out set is `scripts/gen_teacher_replies.py --split heldout --samples 2`: 23 texts × 6 emotions × 2 samples = 276 replies, made of the 20 held-out texts plus the 3 held-out CREMA-D sentences. Run with `python -m bhaavsetu.eval.llm_ce`.
+
+- **v1 of the metric was a negative result.** With one clip per emotion, the plug-in Î came out at −0.13 / −0.20 / −0.18 nats, even though accuracy was above chance. The log-mean-exp is dominated by the luckiest of six heavy-tailed sequence likelihoods. Marginalising z over 4 clips fixes it; the v1 numbers are kept in `runs/llm_ce/summary_v1_one_clip.json`.
+- The training CE barely depends on C, so CE alone does not show how much of z the bridge uses. Î does.
+
+**Seeds and contrastive variant (C = 4).** All runs use `--vae runs/vae/vib_C4/ckpt.pt`.
+
+| run | command flags | wall time | Î held-out (nats) | 6-way acc | matched NLL |
+|---|---|---:|---:|---:|---:|
+| gpsi_vib_C4 (seed 0) | defaults (bs 16, 600 steps) | 19 min (shared GPU) | 0.171 ± 0.035 | 0.344 | 18.05 |
+| gpsi_vib_C4_s1 | `--seed 1` | 10 min | 0.167 ± 0.037 | 0.337 | — |
+| gpsi_vib_C4_s2 | `--seed 2` | 10 min | 0.164 ± 0.041 | 0.326 | — |
+| gpsi_vib_C4_nce | `--contrast 2 --bs 5 --steps 1200` (λ = 0.1) | 31 min | 0.079 ± 0.030 | 0.275 | 18.79 |
+| gpsi_vib_C4_bs5 (control) | `--bs 5 --steps 1200` | 6.5 min | 0.116 ± 0.039 | 0.304 | 17.76 |
+
+The seeds and the contrastive run were also judged on the conflict set: `conflict generate --append`, then `judge` and `report`. Their rows are in [conflict_table.md](../reports/results/conflict_table.md).
+
+- **Seeds.** The 3-seed mean is recoverability 0.199 ± 0.013, appropriateness 4.04 ± 0.03, approp. on neutral 3.83 ± 0.32, distinct 0.60 ± 0.01.
+- **Contrastive: negative result.**
+  - The InfoNCE term stayed near chance for all 1,200 steps (0.8–1.3 against log 3 ≈ 1.10).
+  - Under the judge it scores recoverability 0.191, appropriateness 4.05, approp. on neutral 4.19, distinct 0.54.
+  - The first comparison, against the batch-16 bridge, made it look much worse (Î 0.079 vs 0.171). That was confounded: batch 5 was the most that fit with 3× the sequences.
+  - The batch-5 CE control accounts for most of the gap (0.116). The remaining −0.04 nats from InfoNCE is within one standard error.
+- **Queue incident.** The seed runs waited behind a GPU gate that checks `pgrep -f` for running eval processes. A follow-up waiter's own command line contained `bhaavsetu.eval.llm_ce`, so the gate never opened, even with the GPU idle. Moving the waiter into a script file fixed it; about 3 min of GPU time was lost.
+
+## E5. Conflict-set evaluation
+
+`python -m bhaavsetu.eval.conflict generate --ultravox && ... judge && ... report`. The 282 items are 162 from set A (real test-actor audio of TIE / IWW / ITH, all emotions and intensities) and 120 from set B (held-out texts with test-actor z). Generation is greedy; the judge is Qwen2.5-7B-Instruct. Generation takes about 60 min for all systems including Ultravox, and judging about 5 min.
+
+| system | recov ↑ | approp ↑ | approp (neutral) | distinct ↑ |
+|---|---:|---:|---:|---:|
+| text_only | 0.167 | 3.64 | 4.70 | 0.17 |
+| ultravox (set A) | 0.160 | 3.62 | 4.70 | 0.48 |
+| tag_pred | 0.216 | 4.18 | 3.57 | 0.61 |
+| bhaavsetu@C1 | 0.174 | 4.01 | 3.85 | 0.64 |
+| bhaavsetu@C4 | 0.206 | 4.02 | 3.49 | 0.60 |
+| bhaavsetu@C16 | 0.177 | 4.13 | 3.81 | 0.66 |
+| tag_oracle | 0.333 | 4.61 | 4.21 | 0.96 |
+
+- The judge's recoverability ceiling is low: 0.33 even for the teacher. Short empathic replies rarely name the emotion they respond to.
+- Ultravox's replies vary across deliveries (0.48) without tracking them: its recoverability is at chance. That variation probably comes from small transcription and wording differences in its own audio understanding.
+- The emotion-head accuracy behind tag_pred is 0.340 on set A.
+- Qualitatively, the bridges give a "generic empathy" shift (*"I'm so sorry to hear that…"*) for every z. Examples are in [conflict_examples.md](../reports/results/conflict_examples.md).
+

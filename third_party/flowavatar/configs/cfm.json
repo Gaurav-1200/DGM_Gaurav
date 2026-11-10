@@ -1,0 +1,108 @@
+{
+  "name": "p2_cfm",
+  "seed": 1234,
+  "notes": "P2 CFM-DiT config (D-017, 2026-11-10). Values validated by docs/p2_design.md; audio_feat=wavlm is FIXED as primary (D-003); mel kept behind conditioning.mel_fallback as the ablation arm.",
+  "data": {
+    "root": "data/processed",
+    "datasets": [
+      "grid",
+      "cremad"
+    ],
+    "mix": {
+      "grid": 1.0,
+      "cremad": 1.0
+    },
+    "shuffle_buffer": 2000,
+    "prefetch_shards": 4,
+    "chunk_len": 8
+  },
+  "vae": {
+    "ckpt": "checkpoints/vae/best.pt",
+    "use_ema": true,
+    "mode": "mu",
+    "frozen": true
+  },
+  "model": {
+    "type": "dit",
+    "depth": 8,
+    "dim": 384,
+    "heads": 6,
+    "patchify": "latent_per_position",
+    "latent_shape": [
+      4,
+      8,
+      8
+    ],
+    "latent_dim": 256,
+    "chunk_len": 8,
+    "mlp_hidden": 768,
+    "cross_attn_every": 2,
+    "adaln": "shared_single",
+    "pos_emb": "factorized_learned"
+  },
+  "conditioning": {
+    "audio_feat": "wavlm",
+    "audio_dim": 768,
+    "mel_fallback": {
+      "audio_feat": "mel",
+      "audio_dim": 80
+    },
+    "pose_dim": 3,
+    "blink_dim": 1,
+    "cond_route": {
+      "audio": "adaln",
+      "pose_blink": "adaln",
+      "identity": "cross_attn"
+    },
+    "n_v_tokens": 4,
+    "v_token_dim": 384,
+    "speaker_index": "data/processed/speaker_index.json",
+    "cond_drop": {
+      "audio": 0.1,
+      "identity": 0.1,
+      "pose_blink": 0.1
+    }
+  },
+  "cfm": {
+    "path": "rectified_linear",
+    "timestep_sampler": "uniform",
+    "latent_norm": {
+      "stats_file": "checkpoints/cfm/latent_stats.json",
+      "n_frames": 200000
+    },
+    "cfg_scale_eval": 1.5,
+    "euler_steps_eval": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "overlap_frames": 4
+  },
+  "train": {
+    "batch_size_chunks": 64,
+    "steps": 150000,
+    "lr": 0.0002,
+    "betas": [
+      0.9,
+      0.95
+    ],
+    "weight_decay": 0.0,
+    "grad_clip": 1.0,
+    "warmup_steps": 1000,
+    "amp": "bf16",
+    "ema_decay": 0.999,
+    "ema_update_every": 4,
+    "n_producers": 2
+  },
+  "val": {
+    "every": 5000,
+    "seed": 1234,
+    "n_chunks_per_dataset": 128,
+    "fixed_shards_only": true
+  },
+  "ckpt_every": 10000,
+  "ckpt_every_minutes": 120,
+  "log_every": 100,
+  "out_dir": "checkpoints/cfm"
+}

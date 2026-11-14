@@ -125,3 +125,46 @@ The seeds and the contrastive run were also judged on the conflict set: `conflic
 - The emotion-head accuracy behind tag_pred is 0.340 on set A.
 - Qualitatively, the bridges give a "generic empathy" shift (*"I'm so sorry to hear that…"*) for every z. Examples are in [conflict_examples.md](../reports/results/conflict_examples.md).
 
+## E6. z-conditioned face (RQ3-face, RQ4)
+
+**Data.** `scripts/face_encode_shards.py` encodes the flowavatar CREMA-D video shards with the frozen face VAE: 6,707 train clips (437k frames) and 728 val clips (47k frames). The split follows flowavatar's split.
+
+**Fine-tunes.** Each run starts from flowavatar's `checkpoints/cfm/best.pt`: `python -m bhaavsetu.train.stage3_face --vae runs/vae/vib_C{4,16}/ckpt.pt --name face_vib_C{4,16}`, plus a `--no-z` control. Settings: 8,000 steps, batch 64, lr 5e-5 for the DiT and 5e-4 for c_ω, z-dropout 0.1.
+
+| run | final velocity loss | wall time |
+|---|---:|---:|
+| face_noz (z always dropped) | 0.4542 | 99 min |
+| face_vib_C4 | 0.4525 | 68 min |
+| face_vib_C16 | 0.4523 | 57 min |
+
+Wall time varies because the GPU was shared with the VAE sweep and stage 2.
+
+- **C = 1 was skipped.** After the C = 4 / C = 16 null result there was nothing to resolve at lower capacity, and the GPU time went to stage-2 seeds.
+
+**Reflow (RQ4).** `python -m bhaavsetu.train.stage3_reflow --teacher runs/face/face_vib_C4/ckpt.pt --name face_vib_C4_reflow --steps 2000`:
+- teacher: 4 Euler steps with CFG s_a = 2, s_z = 1.5;
+- batch 64, lr 2e-5;
+- loss 0.134 → 0.069 over 98 min;
+- 2,000 steps instead of the default 3,000, for time.
+
+The first launch ran out of memory while sharing the GPU with the sweep, conflict generation and face_noz. It was relaunched alone.
+
+**Evaluation.** `python -m bhaavsetu.eval.face` runs on 150 val clips:
+- a latent emotion classifier trained on ground-truth latents (0.805 on held-out ground truth);
+- the swapped-z prototype test (follow-z);
+- latent MSE;
+- CUDA-synchronised ms per 8-frame window.
+
+The rows are in [face_summary.csv](../reports/results/face_summary.csv), and the tables are in REPORT RQ3 and RQ4.
+
+- **v1 had a sampler bug.** With audio guidance on, the s_z = 1 shortcut (reuse the full pass as the no-z pass) scaled the z term by s_a. It was fixed in `cfm_z.euler_sample_z` (the shortcut now needs s_z = s_audio = 1), and everything was re-evaluated.
+  - v1 is kept in `runs/face/summary_v1_shortcut_bug.csv`.
+  - v1 timings are also inflated, because the GPU was shared.
+- **v2 scored every model in the first model's z space.** The default `--vae` was taken from `paths[0]` (face_noz, C = 4), so face_vib_C16 was evaluated with C = 4 z and prototypes. It was fixed: each model now uses `ck["vae"]` (`python -m bhaavsetu.eval.face`, v3, 25 min). v2 is kept in `runs/face/summary_v2_shared_z.csv`.
+  - With its own z, C = 16 moves to 0.48 / 0.50 / 0.49 at s_z = 1 / 2 / 3, and follow-z rises to 0.19 at s_z = 3.
+  - **The C = 4 rows also moved, by up to 0.06** (e.g. 1 step: 0.493 → 0.527), although their z is unchanged. That is the run-to-run noise of the evaluation, which retrains the latent classifier, on top of ±0.04 binomial noise. The C = 16 changes are inside it.
+- **Outcome: null for RQ3-face, positive for RQ4.**
+  - Every guided z-model is within the evaluation noise of the no-z control on emotion accuracy (0.46–0.50 vs 0.47), and follow-z is 0.11–0.15. The exception is 0.19 for C = 16 at s_z = 3, a single-run hint.
+  - The 1-step reflow student matches the 4-step teacher's accuracy (0.51 vs 0.46), with lower latent MSE (0.59 vs 0.72), at 2.1 vs 24.3 ms/window.
+  - The interpretation (z is redundant with the driving audio) is in REPORT RQ3.
+

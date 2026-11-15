@@ -1,0 +1,12 @@
+# Frozen agent voice (Week1.MD B.1): one ex02 `default` clip, 5-8 s, clean text.
+# Used by F5-TTS as the zero-shot reference (wav24 + text) and by eval/sim.py as the SIM(output, agent) target (wav16).
+# Taken from the *train* split so it never appears in test / dev / spk_holdout.
+# TODO(gaurav): listen once on the GPU box before tagging w01-cascade; if it has a breath/click, swap for
+# another ex02_default_* candidate of 5-8 s and update every field here. Never change it after Week 1.
+id: ex02_default_00221
+speaker: ex02
+style: default
+dur: 6.039
+wav24: /group-volume/g.gaurav0/expresso/data/audio24k/expresso/ex02_default_00221.wav
+wav16: /group-volume/g.gaurav0/expresso/data/audio16k/expresso/ex02_default_00221.wav
+text: "Tomorrow it'll be mostly cloudy with a high of eighty two and a low of sixty six in Louisville, Kentucky."

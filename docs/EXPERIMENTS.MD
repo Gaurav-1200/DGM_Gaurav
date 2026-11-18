@@ -168,3 +168,38 @@ The rows are in [face_summary.csv](../reports/results/face_summary.csv), and the
   - The 1-step reflow student matches the 4-step teacher's accuracy (0.51 vs 0.46), with lower latent MSE (0.59 vs 0.72), at 2.1 vs 24.3 ms/window.
   - The interpretation (z is redundant with the driving audio) is in REPORT RQ3.
 
+## E7. Voice policy check
+
+`python -m bhaavsetu.eval.voice_policy --device cpu`: 12 sentences × 6 target emotions, policy on vs off, about 3 min on CPU. The full table is in [voice_policy_table.md](../reports/results/voice_policy_table.md).
+
+The policy shifts prosody in the intended direction:
+- sad: 1.57 → 1.84 s, median F0 211 → 182 Hz;
+- happy: 1.43 s;
+- angry: F0 spread 2.93 → 3.44 st.
+
+But q_φ's own read-back of the agent's voice is at chance with the policy both on and off (P(target) 0.167 / 0.170). q_φ reads every Kokoro utterance as "angry": synthetic speech is out of domain for an encoder trained on CREMA-D actors.
+
+This is a negative result, and it is recorded as the motivation for a learned z-TTS (Phase 2).
+
+- `pyworld` / `funasr` are not installed in the env, so this run uses librosa pYIN rather than the Week-1 harness judges.
+
+## E8. Demo checks
+
+**Smoke test, without the LLM** (`DEMO_LLM=0 python demo/smoke_test.py`). It checks:
+- the WS handshake and settings;
+- a replayed clip yields an affect reading and a transcript;
+- Kokoro synthesises under all 6 voice policies (0.66–1.3 s per sentence);
+- the 1-step reflow face renders 42 frames in about 0.2 s once warm (about 2 s on the first, cold call);
+- happy and sad z_agent give different faces (mean pixel difference 2.8).
+
+It passes.
+
+**End-to-end, with the LLM** (`python demo/e2e_test.py`, about 23 GB GPU, about 1 min after load). Every mode gets an angry and a happy reading of TIE from a test speaker; results are written to `runs/demo/e2e.json`.
+- **Run 1 (16:23) exposed two demo bugs.**
+  - Stage directions (`(laughs)`, `*nods*`) reached the displayed text and the history. TTS already stripped them. Fix: reuse the eval's `strip_stage_directions` at turn end.
+  - The random replay clip for "happy" was read by q_φ as sad, so the bhaavsetu replies were identical for an uninteresting reason. Fix: replay prefers clips that q_φ reads correctly. This is disclosed in REPORT, Demo.
+- **Run 2 (17:08), C = 4 bridge.** Both clips are read correctly and text-only is identical, so the test passes. The bhaavsetu replies are still identical ("I can tell you're really upset…"). Kept as `runs/demo/e2e_gpsi_C4.json`.
+- **Run 3, C = 16 bridge** (`BHAAVSETU_GPSI=runs/stage2/gpsi_vib_C16/gpsi.pt`). The replies differ, but only in wording ("frustrated" vs "upset"); both are negative-valence for the happy reading. Kept as `runs/demo/e2e_gpsi_C16.json`.
+  - The demo default was switched to C = 16 because it has the highest held-out Î, not because of this example.
+  - The face now takes z_agent from its own training encoder (C = 4), so changing the bridge does not change the face's z space.
+- **Latency** (run 3): q_φ about 50 ms; LLM first token 100–460 ms; Kokoro first sentence 0.86–1.7 s; flowavatar first frame 77–170 ms after its audio chunk.

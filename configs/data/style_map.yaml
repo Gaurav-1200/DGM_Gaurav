@@ -1,4 +1,4 @@
-# Corpus label -> emotion_coarse (emotion2vec+ class space). See Week1.MD
+# Corpus label -> emotion_coarse (emotion2vec+ class space). See Week1.MD A.4.
 expresso:
   default: neutral
   enunciated: neutral

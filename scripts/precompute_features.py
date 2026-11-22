@@ -1,16 +1,15 @@
 import argparse
 import json
+import math
 import os
+import sys
 import time
 from pathlib import Path
-import sys
 
-from transformers import AutoFeatureExtractor, WavLMModel
 import numpy as np
 import soundfile as sf
 import torch
 import torchaudio
-from tqdm import tqdm
 from transformers import AutoFeatureExtractor, WavLMModel, WhisperFeatureExtractor, WhisperModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -56,8 +55,6 @@ def get_vocos_mel_spectrogram(
     return mel
 
 
-
-
 def read_manifest(path, limit=None):
     rows = []
     with open(path, encoding="utf-8") as f:
@@ -90,6 +87,7 @@ def save_output(path, value):
     if path.suffix == ".json":
         tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
     else:
+        # file handle, because np.save(str) would append another ".npy" to the tmp name
         with open(tmp, "wb") as f:
             np.save(f, np.asarray(value, dtype=np.float16))
     os.replace(tmp, path)
@@ -100,6 +98,10 @@ def describe(value):
         return "keys=" + ",".join(value)
     return f"shape={tuple(value.shape)} dtype={value.dtype}"
 
+
+# ---------------------------------------------------------------- core (yours)
+# Every extract_* takes (row, model, device) and returns either a 2-D numpy
+# array (saved as float16 .npy) or, for asr, a JSON-serialisable dict.
 
 def load_mel24(device):
     return None
@@ -115,8 +117,8 @@ def extract_mel24(row, model, device):
 
 def load_wavlm_l12(device):
     """returns whatever extract_wavlm_l12 needs (model + feature extractor), on device, eval mode"""
-    processor = AutoFeatureExtractor.from_pretrained("microsoft/wavlm-large")
-    model = WavLMModel.from_pretrained("microsoft/wavlm-large").to(device).eval()
+    processor = AutoFeatureExtractor.from_pretrained(WAVLM_PATH)
+    model = WavLMModel.from_pretrained(WAVLM_PATH).to(device).eval()
     return processor, model
 
 
@@ -127,10 +129,12 @@ def extract_wavlm_l12(row, model, device):
     # Feature extractor expects numpy or lists, so we convert the 1D tensor
     inputs = processor(wav.numpy(), sampling_rate=16000, return_tensors="pt")
     input_values = inputs.input_values.to(device)
-
+    
     outputs = wavlm(input_values, output_hidden_states=True)
     h12 = outputs.hidden_states[12]
     return h12.squeeze(0).cpu().numpy()
+
+
 
 
 def load_whisper_enc(device):
@@ -150,6 +154,7 @@ def extract_whisper_enc(row, model, device):
     last_hidden_state = encoder(input_features).last_hidden_state
     num_frames = math.ceil(len(wav) * 50 / 16000)
     return last_hidden_state[0, :num_frames].float().cpu().numpy()
+
 
 def load_asr(device):
     from faster_whisper import WhisperModel as FasterWhisperModel
@@ -198,7 +203,7 @@ FEATURES = {
 }
 
 
-# driver code  ------------------------------
+# ---------------------------------------------------------------- driver
 
 def run(args):
     rows = []

@@ -1,6 +1,4 @@
-"""Data preparation pipeline to process the Expresso-read dataset, resample audio, and generate train/dev/test manifests"""
-
-# The idea for having this file is to prepare the manifest once and use them throughtout the process.
+"""Data preparation pipeline to process the Expresso-read dataset, resample audio, and generate train/dev/test manifests.(Week1.MD A.1, A.3)"""
 import io
 import json
 import os
@@ -15,6 +13,7 @@ import soxr
 import yaml
 from datasets import Audio, load_dataset
 
+# ----------------------------------------------------------------------------- config
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 HF_NAME = "ylacombe/expresso"
@@ -24,6 +23,7 @@ LANG = "en"
 
 DATA_DIR = "/group-volume/g.gaurav0/expresso/read"
 
+# The read config has no "sympathetic"; emphasis/essentials/longform/singing are excluded.
 KEEP_STYLES = ["default", "confused", "enunciated", "happy", "laughing", "sad", "whisper"]
 MIN_DUR_S = 1.0
 MAX_DUR_S = 15.0
@@ -43,10 +43,10 @@ MANIFEST_DIR = REPO_ROOT / "data/manifests"
 MANIFEST_PREFIX = "expresso_read"
 
 NUM_PROC = 8
-LIMIT = None  # For Smoke test
+LIMIT = None  # e.g. 50 for a smoke test; manifests are not written when set
 OVERWRITE_AUDIO = True
-OVERWRITE_MANIFESTS = True  # splits are written once
-
+OVERWRITE_MANIFESTS = True  # splits are written once; see Week1.MD E.8
+# -----------------------------------------------------------------------------
 
 
 def wav_path(key: str, utt_id: str) -> Path:
@@ -154,13 +154,12 @@ def main():
     assert not missing, f"no emotion_coarse mapping for styles {missing} in {STYLE_MAP_PATH}"
 
     # ds = load_dataset(HF_NAME, HF_CONFIG, split="train").cast_column("audio", Audio(decode=False))
-    # Loading data from the downloaded dir
     # FOR SPACE PORTAL
     ds = load_dataset(
     "parquet",
     data_files={
         "train": f"{DATA_DIR}/train-*.parquet",
-        },
+    },
     split="train",
     )
     ds = ds.cast_column("audio", Audio(decode=False))

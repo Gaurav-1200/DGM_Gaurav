@@ -1,0 +1,210 @@
+{
+ "gpsi": "runs/stage2/gpsi_vib_C16/gpsi.pt",
+ "face": "runs/face/face_vib_C4_reflow/ckpt.pt",
+ "sentence": "TIE",
+ "turns": {
+  "text/angry": {
+   "clip": "cremad_1060_TIE_ANG_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "angry",
+   "p_read": 0.2968508005142212,
+   "kl": 15.962838172912598,
+   "agent": "neutral",
+   "tts_speed": 1.0,
+   "reply": "Oh no, sounds like you're having a bit of d\u00e9j\u00e0 vu! Can you tell me more about what's going on?",
+   "latency_ms": {
+    "z": 1313,
+    "llm_first_token": 998,
+    "tts_first": 1834
+   },
+   "frames": 117
+  },
+  "ultravox/angry": {
+   "clip": "cremad_1060_TIE_ANG_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "angry",
+   "p_read": 0.2968508005142212,
+   "kl": 15.962838172912598,
+   "agent": "neutral",
+   "tts_speed": 1.0,
+   "reply": "I'm so glad I understood you correctly. Can you tell me more about what happened?",
+   "latency_ms": {
+    "z": 62,
+    "llm_first_token": 627,
+    "tts_first": 936,
+    "face_first": 129
+   },
+   "frames": 100
+  },
+  "tag/angry": {
+   "clip": "cremad_1060_TIE_ANG_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "angry",
+   "p_read": 0.2968508005142212,
+   "kl": 15.962838172912598,
+   "agent": "neutral",
+   "tts_speed": 1.0,
+   "reply": "Oh no, I'm so sorry to hear that. Can you tell me more about what's going on?",
+   "latency_ms": {
+    "z": 68,
+    "llm_first_token": 155,
+    "tts_first": 1041,
+    "face_first": 119
+   },
+   "frames": 101
+  },
+  "bhaavsetu/angry": {
+   "clip": "cremad_1060_TIE_ANG_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "angry",
+   "p_read": 0.2968508005142212,
+   "kl": 15.962838172912598,
+   "agent": "neutral",
+   "tts_speed": 1.0,
+   "reply": "I can tell you're really frustrated about this. Can you take a deep breath and tell me more about what happened?",
+   "latency_ms": {
+    "z": 67,
+    "llm_first_token": 294,
+    "tts_first": 1217,
+    "face_first": 88
+   },
+   "frames": 134
+  },
+  "text/happy": {
+   "clip": "cremad_1042_TIE_HAP_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "happy",
+   "p_read": 0.3284831941127777,
+   "kl": 15.98457145690918,
+   "agent": "neutral",
+   "tts_speed": 1.0,
+   "reply": "Oh no, sounds like you're having a bit of d\u00e9j\u00e0 vu! Can you tell me more about what's going on?",
+   "latency_ms": {
+    "z": 136,
+    "llm_first_token": 380,
+    "tts_first": 1337,
+    "face_first": 79
+   },
+   "frames": 117
+  },
+  "ultravox/happy": {
+   "clip": "cremad_1042_TIE_HAP_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "happy",
+   "p_read": 0.3284831941127777,
+   "kl": 15.98457145690918,
+   "agent": "neutral",
+   "tts_speed": 1.0,
+   "reply": "I'm glad I was able to understand you correctly. Can you tell me more about what happened?",
+   "latency_ms": {
+    "z": 68,
+    "llm_first_token": 261,
+    "tts_first": 1204,
+    "face_first": 153
+   },
+   "frames": 108
+  },
+  "tag/happy": {
+   "clip": "cremad_1042_TIE_HAP_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "happy",
+   "p_read": 0.3284831941127777,
+   "kl": 15.98457145690918,
+   "agent": "happy",
+   "tts_speed": 1.0582786555290222,
+   "reply": "Oh, I'm so glad I was right! What's got you beaming like that?",
+   "latency_ms": {
+    "z": 66,
+    "llm_first_token": 304,
+    "tts_first": 946,
+    "face_first": 108
+   },
+   "frames": 77
+  },
+  "bhaavsetu/happy": {
+   "clip": "cremad_1042_TIE_HAP_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "happy",
+   "p_read": 0.3284831941127777,
+   "kl": 15.98457145690918,
+   "agent": "happy",
+   "tts_speed": 1.0582786555290222,
+   "reply": "I can tell you're really upset about this. Can you take a deep breath and tell me more about what happened?",
+   "latency_ms": {
+    "z": 65,
+    "llm_first_token": 156,
+    "tts_first": 932,
+    "face_first": 116
+   },
+   "frames": 123
+  },
+  "text/sad": {
+   "clip": "cremad_1048_TIE_SAD_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "sad",
+   "p_read": 0.3161966800689697,
+   "kl": 16.0112361907959,
+   "agent": "neutral",
+   "tts_speed": 1.0,
+   "reply": "Oh no, sounds like you're having a bit of d\u00e9j\u00e0 vu! Can you tell me more about what's going on?",
+   "latency_ms": {
+    "z": 144,
+    "llm_first_token": 304,
+    "tts_first": 1323,
+    "face_first": 94
+   },
+   "frames": 117
+  },
+  "ultravox/sad": {
+   "clip": "cremad_1048_TIE_SAD_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "sad",
+   "p_read": 0.3161966800689697,
+   "kl": 16.0112361907959,
+   "agent": "neutral",
+   "tts_speed": 1.0,
+   "reply": "I'm glad we're on the same page then. Can you tell me more about what happened?",
+   "latency_ms": {
+    "z": 75,
+    "llm_first_token": 318,
+    "tts_first": 1102,
+    "face_first": 98
+   },
+   "frames": 93
+  },
+  "tag/sad": {
+   "clip": "cremad_1048_TIE_SAD_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "sad",
+   "p_read": 0.3161966800689697,
+   "kl": 16.0112361907959,
+   "agent": "sad",
+   "tts_speed": 0.928380331993103,
+   "reply": "Oh, I'm so sorry to hear that. Can you tell me more about what's going on? Maybe we can figure out a way to make things better together.",
+   "latency_ms": {
+    "z": 66,
+    "llm_first_token": 161,
+    "tts_first": 1102,
+    "face_first": 232
+   },
+   "frames": 193
+  },
+  "bhaavsetu/sad": {
+   "clip": "cremad_1048_TIE_SAD_XX",
+   "transcript": "That is exactly what happened.",
+   "read": "sad",
+   "p_read": 0.3161966800689697,
+   "kl": 16.0112361907959,
+   "agent": "sad",
+   "tts_speed": 0.928380331993103,
+   "reply": "I'm so sorry to hear that. You sound really upset, can you tell me more about what happened?",
+   "latency_ms": {
+    "z": 67,
+    "llm_first_token": 196,
+    "tts_first": 1003,
+    "face_first": 108
+   },
+   "frames": 137
+  }
+ }
+}

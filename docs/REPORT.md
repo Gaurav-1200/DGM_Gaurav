@@ -1,387 +1,315 @@
-# BhaavSetu: Final Report
+# BhaavSetu: Final Course Project Report
 
 **Learning a Compact Paralinguistic Latent Interface for Modular Conversational Agents**
 
-g-gaurav0 · DGM course project · revision v2 (see [PROBLEM_STATEMENT_v2.md](PROBLEM_STATEMENT_v2.md) for how this maps onto the submitted proposal)
+**Gaurav** · Deep Generative Models Course Project
+
+Related files: [Project history](PROJECT_HISTORY.md) · [Revised Scope (v2)](PROBLEM_STATEMENT_v2.md) · [Media Showcase & Demo Turns](../submission/SHOWCASE.md) · [Experiment Log](EXPERIMENTS.MD)
 
 ---
 
 ## Abstract
 
-Modular voice agents (ASR → LLM → TTS → avatar) are easy to build, swap and deploy, but they drop everything about *how* the user spoke. End-to-end speech LLMs keep the audio but lock every component together.
+Standard modular voice agents follow an ASR → LLM → TTS → avatar cascade. Because speech is converted to text after the first step, paralinguistic information about *how* something was said is discarded before response generation, TTS synthesis, or facial animation. End-to-end speech language models retain raw acoustic features, but tie all components to a single model family and training corpus.
 
-BhaavSetu sits between the two. It learns a **compact paralinguistic latent z** with a capacity-controlled β-VAE (q_φ), so the information bus is measured and set in nats, and it injects z into every downstream generator:
-- a **frozen** Llama-3.1-8B, through k = 8 learned soft prompts (g_ψ);
-- a **flow-matching face generator**, through a zero-initialised adaLN conditioning branch c_ω(z) with classifier-free guidance on z;
-- a TTS and 3-D-avatar expression policy.
+In this project, we study an intermediate design: keeping all large foundation models frozen and swappable while adding a narrow, capacity-controlled continuous latent `z` learned by a β-VAE (`q_φ`) over frozen WavLM features. The same latent `z` is passed to three downstream consumers: (1) frozen Llama-3.1-8B-Instruct via `k = 8` learned soft prompts (`g_ψ(z)`), (2) a latent conditional flow-matching talking-face DiT via a zero-initialized adaLN branch (`c_ω(z)`) with classifier-free guidance and 1-step reflow distillation, and (3) a rule-based TTS and 3D avatar policy.
 
-On CREMA-D, where 12 fixed sentences are each spoken in 6 emotions so that only the delivery differs, we ask four questions: how many nats are needed (RQ1); whether an end-to-end model that *has* the information *uses* it (RQ2); how many nats each consumer needs (RQ3); and whether the conditioning survives few-step sampling (RQ4).
-
-**Findings.**
-- **RQ1: very little rate is needed, and the speaker reference matters.** Half a nat of z already decodes emotion of unseen speakers as well as a 74-dimensional prosody vector (0.48 vs 0.46, chance 0.17). Accuracy reaches 0.56 at C ≥ 16, against 0.63 for WavLM itself. Conditioning the decoder on a neutral clip of the same speaker is what keeps identity out of z: without it, the speaker similarity gap triples.
-- **RQ2: present is not used.** Ultravox's own LLM input tokens linearly encode emotion (0.54). Yet on the conflict set its replies are indistinguishable from text-only (recoverability 0.160 vs 0.167). A 4-nat z through soft prompts into the frozen LLM changes the reply as often as an explicit emotion tag (distinct-reply rate 0.17 → 0.60). It raises judged appropriateness from 3.64 to 4.04 ± 0.03 (3 seeds), close to a predicted tag's 4.18. But most of that is *generic empathy*: the emotion recoverable from the reply is 0.20, against 0.33 for the teacher.
-- **RQ3: consumers spend only non-redundant nats.** On held-out text, the LLM's replies reflect 0.17 ± 0.004 nats of delivery at C = 4 and 0.27 at C = 16, against 1.49 for the teacher. Prototype z raises the C = 16 figure to 0.46, and a contrastive objective does not help, so the bottleneck is per-clip encoder noise. The face uses about 0 nats: it already hears the audio z was computed from.
-- **RQ4: the conditioning survives one step.** Reflow distillation makes the z-conditioned face 11.5× faster (2.1 ms per 320 ms window), with no loss of emotion accuracy (0.51 vs 0.46) and closer latents (MSE 0.59 vs 0.72).
-- **Voice is the weak channel.** A hand-set Kokoro policy moves prosody, but our own encoder cannot detect it.
-- **System.** Everything runs as one live, toggleable demo.
+Evaluated on unseen CREMA-D test speakers across four research questions:
+- **RQ1 (Rate–distortion and speaker leakage):** Around 0.5 nats of `z` already matches a 74-dimensional hand-crafted prosody vector for linear emotion decoding (0.459–0.481 vs. 0.463, chance 0.171), rising to 0.560 at `C = 16` nats. Conditioning the VAE decoder on a neutral reference clip from the same speaker keeps most speaker identity out of `z`; removing that reference triples the same-speaker cosine similarity gap (0.068 → 0.235 at `C = 4`, 0.107 → 0.239 at `C = 16`).
+- **RQ2 (Present vs. used paralinguistics):** Linear probes on Ultravox v0.6 recover emotion from its LLM-space audio tokens at 0.539 accuracy, yet its replies on the conflict set remain at chance recoverability (0.160 vs. 0.167 for text-only). Soft prompts `g_ψ(z)` into the same frozen Llama weights raise distinct-reply rate from 0.17 to 0.60–0.66 and judged appropriateness from 3.64 to 4.04 ± 0.03 (3 seeds at `C = 4`), though much of this shift reflects generic sympathy rather than fine-grained emotion separation (recoverability 0.199 vs. 0.333 for the privileged teacher).
+- **RQ3 (Per-consumer information budget):** Using a judge-free likelihood lower bound `Î(reply; delivery | text)`, the LLM turns 0.135–0.271 nats of `z` into reply variation (rising to 0.460 nats with emotion prototypes), compared with 1.485 nats for the text-prompted teacher. In contrast, the flow-matching face model uses effectively 0 nats of `z`, because its driving audio input already contains the acoustic delivery (`I(z; face | audio) ≈ 0`).
+- **RQ4 (Real-time distillation):** Online reflow compresses 4-step guided face sampling (12 passes, 24.3 ms per 320 ms window) to a single pass at 2.1 ms (11.5× faster), maintaining emotion accuracy (0.513 vs. 0.460) and lowering latent MSE to ground truth (0.592 vs. 0.722).
 
 ---
 
-## 1. Problem and motivation
+## 1. Motivation and Final Scope
 
-This section is unchanged from the proposal. When we hear speech we take in two streams: *what* is said (lexical content) and *how* it is said (prosody, voice quality, emotion). Cascaded agents turn speech into text with ASR, so the second stream never reaches the LLM. Their replies are fluent but tone-blind, and the downstream TTS and avatar cannot respond to how the user sounded.
+Spoken language conveys both lexical content (*what* was said) and paralinguistic delivery (tone, emotion, emphasis, and prosody). When a modular voice pipeline passes only an ASR transcript `t` to the LLM, utterances like *"Another meeting got added for tomorrow"* receive the same response whether spoken cheerfully or sarcastically. Conversely, monolithic speech-to-speech models keep audio features inside the backbone, making it costly to swap an ASR or TTS for new domains or Indian languages, and—as our experiments show—they still tend to ignore delivery when trained primarily on content.
 
-The proposal's thesis is that the missing stream can be carried by a **compact, interpretable latent z**, whose rate is measured in nats, that plugs into frozen components through small adapters. Modularity is kept: any block can be swapped without retraining the others.
+The goal of BhaavSetu is to keep large pretrained components frozen and modular while introducing a compact, rate-controlled channel `z` alongside `t` whose bandwidth can be measured in nats.
+
+The original proposal described a broader Indian, multilingual agent. The final implementation studies the latent interface on acted English CREMA-D speech, with a talking-face flow-matching decoder as the generative visual consumer. The [project history](PROJECT_HISTORY.md) records the dataset, backbone, decoder, and demo-policy changes; the commit history provides the detailed timeline.
+
+---
 
 ## 2. Method
 
-### 2.1 Data: CREMA-D as a lexical/acoustic conflict set
+```mermaid
+flowchart LR
+    mic([user speech]) --> asr[Whisper ASR]
+    mic --> wavlm[WavLM-base+<br/>frozen]
+    asr -->|transcript t| llm
+    wavlm -->|h| qphi["q_φ β-VAE<br/>capacity C nats"]
+    qphi -->|z_user| gpsi["g_ψ: z → 8 soft prompts"]
+    gpsi --> llm["Llama-3.1-8B-Instruct<br/>frozen"]
+    llm -->|reply| tts[Kokoro TTS]
+    qphi -->|emotion probabilities| pol[affect policy]
+    pol -->|z_agent| tts
+    pol -->|z_agent| th[TalkingHead 3-D mood]
+    pol -->|z_agent| face["flow-matching face<br/>CFM-DiT + c_ω(z)"]
+    tts -->|agent audio| face
+    classDef learned fill:#dbeafe,stroke:#257de0,color:#191919
+    class qphi,gpsi,face learned
+```
 
-CREMA-D has 7,442 clips from 91 actors. Each actor speaks 12 lexically neutral sentences (e.g. *"It's eleven o'clock"*, *"That is exactly what happened"*) in six emotions. Because the words are fixed and only the delivery varies, any difference in an agent's reply to the same sentence *must* come from paralinguistics.
+*Figure 1. BhaavSetu pipeline. Shaded modules (`q_φ`, `g_ψ`, and Stage 3 face conditioning `c_ω` + DiT fine-tune) are trained; Whisper, WavLM-base-plus, Llama-3.1-8B-Instruct, Kokoro TTS, and the face VAE remain frozen. For the end-to-end comparison, raw audio goes directly to Ultravox on the same Llama weights.*
 
-- We split by speaker (73 / 9 / 9 actors, seed 1337), so every test result is on **unseen speakers**.
-- Three sentences (TIE, IWW, ITH) are held out from LLM training.
-- 20 further everyday ambiguous utterances (e.g. *"Another meeting got added."*) are held out as set B.
+### 2.1 Dataset and Conflict-Set Evaluation Split
 
-### 2.2 q_φ: capacity-controlled paralinguistic β-VAE (proposal block 2)
+CREMA-D (Cao et al., 2014) comprises 7,442 clips from 91 actors speaking 12 neutral sentences across six emotions (*angry, disgust, fear, happy, neutral, sad*). We partition speakers into 73 training (5,966 clips), 9 validation (738 clips), and 9 unseen test actors (738 clips) with seed 1337 (`scripts/cremad_manifest.py`). Three CREMA-D sentences (TIE, IWW, ITH; 162 test-speaker clips) are held out from Stage 2 LLM training as **Set A**, and 20 held-out ambiguous prompts (e.g., *"Another meeting got added"*) paired with test-speaker `z` latents form **Set B** (120 items), giving a 282-item conflict set.
 
-The input h is a learned softmax mix of WavLM-base-plus layers {3, 6, 9, 12} (frozen). Attentive statistics pooling turns it into q_φ(z | h) = N(μ, diag σ²), with d = 16.
+### 2.2 Stage 1: Capacity-Controlled Paralinguistic β-VAE (`q_φ`)
 
-The decoder reconstructs a paralinguistic target x, made of the 74-d F0/energy statistics and contours plus the pooled layer-9 mean, from
+The encoder (`bhaavsetu/models/para_encoder.py`, 0.37 M parameters) takes a learned softmax mix of frozen WavLM-base-plus layers `{3, 6, 9, 12}` at 50 Hz and applies attentive statistics pooling to output a `d = 16` Gaussian posterior `q_φ(z | h) = N(μ, diag σ²)`.
 
-  p_θ(x | z, s, t),  where s = mean x of the *same speaker's neutral clips* (leave-one-out) and t = the sentence.
+The decoder `p_θ(x | z, s, t)` reconstructs a standardized target `x` combining a 74-d F0/energy vector (10 summary statistics and 32-point pitch/energy contours) with the 768-d pooled WavLM layer-9 mean (weighted by 74/768 so both modalities contribute equally). Conditioning the decoder on a leave-one-out speaker reference `s` (mean `x` of the same speaker's neutral clips) and sentence embedding `t` gives the decoder *who* is speaking and *what* is said, forcing `z` to encode only delivery deviations.
 
-Because the decoder is already given who is speaking (s) and what is said (t), z only needs to encode **how it deviates**. This is how the proposal's speaker-leakage concern is addressed architecturally.
+Following Burgess et al. (2018), training pins the rate in nats to a capacity target `C ∈ {0.5, 1, 2, 4, 8, 16, 32}` (annealed over the first 30% of 4,000 steps):
 
-The rate is controlled exactly with the capacity objective of Burgess et al.:
+```
+L_1 = E_{q_φ}[ -log p_θ(x | z, s, t) ] + β · | KL(q_φ(z | h) || N(0, I)) - C |,   β = 50.
+```
 
-  L₁ = E_q[−log p_θ(x | z, s, t)] + β · | KL(q_φ(z|h) ‖ N(0, I)) − C |,  β = 50,  KL in nats.
+We compare the unsupervised β-VAE (`unsup`), a VIB variant adding `λ · CE(e | z)` (`λ = 1`) via a linear emotion head (`vib`), an ablation without speaker reference (`nos`), and an ablation adding a gradient-reversal speaker classifier on top of `s` (`adv`, Ganin & Lempitsky, 2015).
 
-Variants:
-- **VIB**: + λ · CE(e | z) with a linear emotion head; this makes z an information bottleneck for emotion.
-- **no-s**: the decoder gets no speaker reference.
-- **adv**: a gradient-reversal speaker classifier on z.
+### 2.3 Stage 2: Soft-Prompt Bridge into a Frozen LLM (`g_ψ`)
 
-The sweep covers C ∈ {0.5, 1, 2, 4, 8, 16, 32} nats.
+In `bhaavsetu/models/soft_prompt.py`, each user turn is formatted as `[Delivery cues: <p_1>...<p_8>] <transcript>`, replacing the eight placeholder embeddings with:
 
-### 2.3 g_ψ: soft prompts into a frozen LLM (proposal block 3, ℓ_content)
+```
+g_ψ(z) = P_0 + MLP(z) ∈ R^{8 × 4096},
+```
 
-The user turn is rendered as `[Delivery cues: ⟨p₁⟩…⟨p₈⟩] <transcript>`. The eight placeholder embeddings are overwritten with
+where `P_0` is initialized from a descriptive text anchor and the final layer of the `16 → 512 → 8×4096` MLP is zero-initialized (17.1 M parameters) so step 0 reproduces plain-text behavior (`tests/test_soft_prompt.py`).
 
-  g_ψ(z) = P₀ + MLP(z) ∈ ℝ^{8×4096}.
+To train `g_ψ` without modifying Llama-3.1-8B-Instruct, we generate synthetic replies from the same frozen Llama acting as a privileged teacher told the emotion label in brackets (89 training prompts × 6 emotions × 3 samples = 1,602 training replies; plus 276 held-out replies across 23 prompts). During training (`bhaavsetu/train/stage2_softprompt.py`), `g_ψ` minimizes next-token cross-entropy (`ℓ_content`) on the teacher reply while receiving `z ~ q_φ(z | h)` from a random training clip of that emotion.
 
-P₀ is initialised from a descriptive phrase, and the MLP's last layer is zero-initialised. At step 0 the frozen LLM therefore behaves exactly as with plain text, which we verify with a unit test.
+Because pure cross-entropy can be lowered by imitating the teacher's average sympathetic style regardless of `z`, we also test a contrastive InfoNCE variant (`--contrast 2`, `λ = 0.1`) scoring each reply against `N = 2` mismatched-emotion `z` vectors, alongside a matched batch-size-5 plain-CE control (`1,200` steps).
 
-**Synthetic emotional dialogues.** The training data is generated with a privileged teacher: the same frozen Llama, told the emotion in words. It answers 89 ambiguous texts × 6 emotions × 3 samples. g_ψ is trained with next-token cross-entropy on the teacher's reply (ℓ_content). The input z ~ q_φ(z | h) comes from a *random real CREMA-D clip* of that emotion. This is a form of **learning using privileged information**: the student must recover from a few nats of z what the teacher was told outright.
+### 2.4 Stage 3: `z`-Conditioned Flow-Matching Face and Reflow Distillation
 
-**Contrastive variant.** Cross-entropy alone can be lowered without reading z, by imitating the teacher's average reply. The InfoNCE variant (`--contrast 2`) therefore also scores each teacher reply under N = 2 *mismatched* deliveries, using z drawn from clips of other emotions. It adds
+In `bhaavsetu/face/cfm_z.py`, we extend the 14.3 M-parameter latent rectified-flow DiT from `third_party/flowavatar/` (predicting 8-frame windows of `4 × 8 × 8` mouth-crop latents from WavLM audio `a` and speaker token `id`) with a zero-initialized two-layer MLP `c_ω(z)` (`16 → 384 → 384`) added to the per-frame adaLN conditioning trunk (`tests/test_face_z.py`). Training minimizes the rectified-flow velocity loss on CREMA-D face shards (6,707 train / 728 val clips):
 
-  λ · (−log softmax over {matched, mismatched} of the sequence log-likelihood), with λ = 0.1.
+```
+ℓ_style = E_{t, x_0, x_1} || v_θ(x_t, t | a, id, z) - (x_1 - x_0) ||^2,   x_t = (1 - t) x_0 + t x_1.
+```
 
-This term is lowest only when the reply is more likely under its own delivery than under the others. Scoring 3× the sequences forces batch 5 instead of 16, so a plain-CE run at the same batch size and step count (1,200) is the control.
+Dropping `z` with `p = 0.1` to a learned null embedding enables independent classifier-free guidance on audio (`s_a`) and `z` (`s_z`):
 
-### 2.4 z-conditioned flow-matching face (proposal blocks 4–5, ℓ_style)
+```
+v = v_∅ + s_a (v_{a,∅z} - v_∅) + s_z (v_{a,z} - v_{a,∅z}).
+```
 
-The face decoder is a latent conditional-flow-matching DiT, from the author's earlier flowavatar project. It generates 8-frame windows of 4×8×8 face-VAE latents for a 64×64 mouth region, conditioned on WavLM audio features and an identity token. Training uses the rectified-flow objective
+We also train a `no-z` control with `z` always dropped. To eliminate the 12-pass overhead of 4-step guided Euler sampling, online reflow distillation (`bhaavsetu/train/stage3_reflow.py`) trains a student initialized from the `C = 4` teacher on straight paths `x̂_1 - x_0` generated by the 4-step guided teacher (`s_a = 2, s_z = 1.5`), baking guidance into a single forward pass.
 
-  ℓ_style = E_{t, x₀, x₁} ‖ v_θ(x_t, t | a, id, z) − (x₁ − x₀) ‖²,  where x_t = (1 − t) x₀ + t x₁.
+### 2.5 Baselines, Voice Policy, and Evaluation Metrics
 
-We add c_ω(z), a zero-initialised 2-layer MLP whose output is added to the per-frame conditioning that drives every adaLN block. z is dropped with p = 0.1 and replaced by a learned null embedding, so the sampler can apply **classifier-free guidance on z alone**:
+For TTS and 3D avatar output (`demo/affect.py`), inferred user emotion maps via an *empathic* or *mirror* policy to a target agent emotion and its prototype `z_agent`, driving FlowAvatar directly, TalkingHead mood, and Kokoro speaking rate / style-vector blends (`configs/agent_voice.yaml`).
 
-  v = v_∅ + s_a (v_{a,∅z} − v_∅) + s_z (v_{a,z} − v_{a,∅z}).
+We evaluate LLM responses against four baselines sharing the same Llama-3.1-8B weights: `text_only` (rate 0), `tag_pred` (predicted emotion from `q_φ`'s VIB head appended as text, `≤ 1.79` nats), `tag_oracle` (true emotion label, teacher upper bound), and `ultravox` (Ultravox v0.6 receiving raw audio). Responses on the 282 conflict items are scored by Qwen2.5-7B-Instruct for **recoverability** (6-way emotion classification from reply text alone) and **appropriateness** (1–5 given the true delivery), plus **distinct-reply rate** across the six deliveries per prompt.
 
-Here s_z = 0 ignores z, s_z = 1 is plain conditioning, and s_z > 1 exaggerates the affect. A **no-z control** is fine-tuned identically with z always dropped, so any gain is attributable to z rather than to the extra CREMA-D training.
+To avoid relying solely on an LLM judge, we also compute a judge-free InfoNCE mutual information lower bound `Î(reply; delivery | text)` on the 276 held-out teacher replies:
 
-**Few-step distillation (RQ4).** The guided sampler costs 3 network passes per Euler step, so 4 steps cost 12 passes per window. We distil it with **online reflow**:
-- the frozen z-model draws x̂₁ = Sample₄(x₀ | a, id, z) with s_a = 2 and s_z = 1.5;
-- a student initialised from it is trained on the straight path between x₀ and x̂₁ (same ℓ_style form, with target x̂₁ − x₀).
+```
+Î = E_{x, e} [ log p(y_e | x, c_e) - log ( (1/6) Σ_{e'} p(y_e | x, c_{e'}) ) ],
+```
 
-The guidance is baked into the student, so one Euler step is a single forward pass.
+where `c_{e'} = g_ψ(z_{e'})` is marginalized over 4 unseen test clips per emotion `e'` (or evaluated with the emotion prototype). `Î` is bounded above by `log 6 ≈ 1.79` nats and equals 0 for `text_only`.
 
-### 2.5 Voice and 3-D avatar (z_agent policy)
+### 2.6 Training Summary
 
-The agent's own target affect z_agent is the z-space **prototype** of an agent emotion: the mean posterior over training clips of that emotion. It is chosen by an empathic policy (angry → calm, sad → gentle, happy → happy) or by a mirror policy.
+All runs trained on a single 48 GB NVIDIA A6000 (`export_results.py` and `make_showcase.py` export tables/plots from `runs/`):
 
-z_agent drives:
-- the flow-matching face, directly;
-- TalkingHead's mood;
-- Kokoro's speaking rate and a style-vector blend toward a second voice.
+| Stage | Trainable params | Data | Steps × batch | LR | Time (1× A6000) |
+|---|---|---|---:|---:|---:|
+| 1. `q_φ` + decoder | 0.37 M enc (1.55 M total) | 73 train actors, cached WavLM | 4,000 × 64 | 1e-3 | ~1 min / run |
+| 2. `g_ψ` soft prompt | 17.1 M | 1,602 teacher replies + clip `z` | 600 × 16 | 3e-4 | ~19 min |
+| 3. Face `c_ω` + DiT | 14.3 M (EMA) | CREMA-D mouth latents | 8,000 × 64 | 5e-5 (`c_ω`: 5e-4) | ~68 min |
+| RQ4 reflow student | 14.3 M | Online 4-step teacher paths | 2,000 × 64 | 2e-5 | ~98 min |
 
-The TTS conditioning is a documented policy, not learned. The proposal's learned z-TTS (F5 + MeanFlow) is moved to Phase 2; see §5.
+![Training curves](../submission/media/figures/training_curves.png)
 
-### 2.6 Baselines
-
-| system | what the LLM sees | rate |
-|---|---|---|
-| text_only | transcript | 0 |
-| tag_pred | transcript + "[The user sounds X.]", X = argmax p(e \| z) | ≤ log 6 = 1.79 nats |
-| tag_oracle | transcript + true emotion (the teacher; upper bound) | — |
-| ultravox | raw audio, end to end (Ultravox v0.6, *same* Llama-3.1-8B weights) | ∞ |
-| **bhaavsetu@C** | transcript + g_ψ(μ_φ(h)) | ≤ C |
-
-**Judge.** Qwen2.5-7B-Instruct, a different model family from the generator. For each (text, reply) it gives:
-1. **recoverability**: it guesses the user's emotion from the reply alone (6-way);
-2. **appropriateness**: a 1–5 rating given the true delivery.
-
-We also report the **distinct-reply rate**: the fraction of the six deliveries of the same (speaker, sentence) that get different replies.
-
-### 2.7 A judge-free measure of how much delivery the reply reflects
-
-LLM judges are noisy and share the generator's biases, so we also score the bridge with the frozen LLM's own likelihoods. Take a held-out text x, the teacher's reply y_e for emotion e, and the six conditionings c_e' = g_ψ(z_e') (z_e' from a random test-actor clip of emotion e'). Then
-
-  Î = E_{x,e} [ log p(y_e | x, c_e) − log (1/6) Σ_{e'} p(y_e | x, c_e') ].
-
-This is a lower bound in the style of InfoNCE on I(reply; delivery | text), in nats, bounded above by log 6 = 1.79. It is 0 for text-only and largest for the teacher itself (the tag_oracle row, where c_e' is the emotion written as text). Comparing Î across capacities C asks directly how many of z's nats the LLM turns into reply content (RQ3).
+*Figure 2. Training curves (seed 0): Stage 1 KL tracks each capacity target `C`; Stage 2 reply cross-entropy is nearly identical across `C ∈ {1, 4, 16}`; Stage 3 velocity loss is virtually unchanged between `z` and `no-z`; Stage 4 reflow steadily reduces path regression MSE.*
 
 ---
 
-## 3. Results
+## 3. Experimental Results
 
-Everything is measured on the 9 **unseen test actors**. The full tables are in [reports/results/](../reports/results/), and every run (including failed ones) is in [EXPERIMENTS.MD](EXPERIMENTS.MD).
+All audio and LLM numbers below are measured on the 9 unseen CREMA-D test actors; full CSV/JSON/Markdown tables are committed in [reports/results/](../reports/results/).
 
-### RQ1: How many nats does emotion need, and does speaker identity leak?
+### 3.1 RQ1: Rate–Distortion and Speaker Leakage
 
-![R–D curves](../reports/figures/rd_curve.png)
+![R-D curves](../submission/media/figures/rd_curve.png)
 
-*Left: a 6-way linear emotion probe on μ_φ, fit on train actors and scored on test actors. Middle: a 9-way speaker-ID probe within the test actors (fit on 8 sentences, scored on 4 others; chance 0.11). Right: prosody reconstruction error.*
+*Figure 3. Unseen-speaker emotion probe, speaker-ID leakage probe, and prosody MSE across `C ∈ [0.5, 32]` nats (error bars: ±1 std across 3 seeds at `C = 2, 8`).*
 
-| representation | rate (nats) | emotion probe ↑ | speaker-ID ↓ |
+| Representation | Rate (nats) | Emotion probe ↑ | Speaker-ID ↓ |
 |---|---:|---:|---:|
-| text only (chance) | 0 | 0.171 | 0.111 |
-| **z, β-VAE, C = 0.5** | 0.51 | 0.459 | 0.366 |
-| **z, β-VAE + VIB, C = 0.5** | 0.51 | 0.481 | 0.301 |
-| z, VIB, C = 4 | 4.00 | 0.484 | 0.417 |
-| z, VIB, C = 16 | 16.0 | 0.560 | 0.361 |
-| z, VIB, C = 32 | 32.0 | 0.561 | 0.449 |
+| Text only (chance) | 0.00 | 0.171 | 0.111 |
+| `z`, β-VAE (`C = 0.5`) | 0.51 | 0.459 | 0.366 |
+| `z`, β-VAE + VIB (`C = 0.5`) | 0.51 | 0.481 | 0.301 |
+| `z`, VIB (`C = 4`) | 4.00 | 0.484 | 0.417 |
+| `z`, VIB (`C = 16`) | 16.00 | 0.560 | 0.361 |
+| `z`, VIB (`C = 32`) | 32.01 | 0.561 | 0.449 |
 | 74-d prosody vector | — | 0.463 | 0.389 |
-| raw WavLM-L9 (768-d) | ∞ | 0.630 | 0.810 |
+| Raw WavLM-L9 (768-d) | ∞ | 0.630 | 0.810 |
 | Ultravox audio tower (1280-d) | ∞ | 0.648 | — |
 | Ultravox LLM-space audio tokens (4096-d) | ∞ | 0.539 | — |
 
-Findings:
-1. **Half a nat (0.72 bits) already carries as much linearly decodable emotion as the full 74-d prosody vector.** It reaches 0.46–0.48 against 0.17 for chance. The curve then rises slowly to 0.56 at 16 nats and saturates, about 0.07 below raw WavLM. At low rate z uses only 1–2 active dimensions, which behave like an arousal axis. The proposal hypothesised that "a small latent suffices"; we find the knee of the curve is below one nat.
-2. **The neutral-reference decoder keeps most speaker identity out of z.** Speaker-ID accuracy from z is 0.28–0.47, compared with 0.81 from the raw features it was computed from. That is still above chance (0.11), so some identity remains. The cosine analysis agrees: same-emotion pairs are 0.37–0.46 more similar than different-emotion pairs, while same-speaker pairs are only 0.06–0.11 more similar. For raw WavLM the two gaps are about equal (0.11 versus 0.09). For the hand-crafted prosody vector the speaker gap is the larger one (0.15 for emotion versus 0.22 for speaker).
-3. **Distortion falls with rate** (prosody MSE 0.55 → 0.48), but the curve is not smooth between 4 and 8 nats. Part of the reconstruction target is the 768-d WavLM block, and extra rate is spent there first.
-4. The VIB emotion term changes the curve little at this scale. Its built-in linear head is weaker than a post-hoc probe (0.35–0.43): it was trained on stochastic samples of z, and this becomes the confidence floor of the `tag_pred` baseline below.
+At 0.51 nats (`1–2` active dimensions), linear emotion probe accuracy on `μ_φ` already reaches 0.459–0.481, matching the 74-d prosody baseline (0.463) and climbing to 0.560–0.561 at `C ≥ 16` nats (raw WavLM-L9: 0.630). Across 3 seeds at `C = 2` and `C = 8`, seed variance is ±0.014–0.020 on emotion accuracy and ±0.016–0.062 on speaker ID.
 
-**Ablations and seeds.** Full table: [rd_table.md](../reports/results/rd_table.md).
+![z space by emotion](../submission/media/figures/zspace_emotion.png)
 
-| variant | C | emotion probe ↑ | speaker-ID ↓ | emo cos-gap ↑ | spk cos-gap ↓ | prosody MSE |
+*Figure 4. PCA of `C = 16` VIB latents across 738 unseen-speaker test clips: anger and sadness lie at opposite poles of the dominant arousal axis while disgust, fear, and happiness overlap centrally.*
+
+![Speaker leakage cosine](../submission/media/figures/zspace_speaker.png)
+
+*Figure 5. Cosine similarity for pairs of test clips with **different** emotions (`C = 16`). With speaker reference `s` (left), sharing a speaker raises similarity by 0.11; without `s` (right), the gap rises to 0.24.*
+
+**Speaker-leakage ablations** ([rd_table.md](../reports/results/rd_table.md)):
+
+| Variant | `C` | Emotion probe ↑ | Speaker-ID ↓ | Emo cos-gap ↑ | Spk cos-gap ↓ | Prosody MSE |
 |---|---:|---:|---:|---:|---:|---:|
-| β-VAE with speaker reference s | 4 / 16 | 0.484 / 0.539 | 0.375 / 0.356 | 0.41 / 0.36 | **0.068 / 0.107** | 0.514 / 0.477 |
-| **no s** (decoder not told who speaks) | 4 / 16 | 0.492 / 0.519 | 0.426 / 0.523 | 0.29 / 0.21 | **0.235 / 0.239** | 0.429 / 0.332 |
-| + gradient-reversal speaker adversary | 4 / 16 | 0.474 / 0.538 | 0.384 / 0.394 | 0.41 / 0.36 | 0.071 / 0.110 | 0.518 / 0.475 |
+| β-VAE with speaker ref `s` | 4 / 16 | 0.484 / 0.539 | 0.375 / 0.356 | 0.41 / 0.36 | **0.068 / 0.107** | 0.514 / 0.477 |
+| `no-s` (no speaker ref) | 4 / 16 | 0.492 / 0.519 | 0.426 / 0.523 | 0.29 / 0.21 | **0.235 / 0.239** | 0.429 / 0.332 |
+| `+ adv` (GRL adversary) | 4 / 16 | 0.474 / 0.538 | 0.384 / 0.394 | 0.41 / 0.36 | 0.071 / 0.110 | 0.518 / 0.475 |
 
-| family | C | seeds | emotion probe | speaker-ID |
-|---|---:|---:|---:|---:|
-| unsup | 2 | 3 | 0.483 ± 0.014 | 0.323 ± 0.032 |
-| unsup | 8 | 3 | 0.484 ± 0.016 | 0.406 ± 0.044 |
-| VIB | 2 | 3 | 0.482 ± 0.016 | 0.392 ± 0.062 |
-| VIB | 8 | 3 | 0.519 ± 0.020 | 0.380 ± 0.016 |
+Removing `s` lowers reconstruction MSE (0.514 → 0.429 at `C=4`, 0.477 → 0.332 at `C=16`) because encoding speaker traits helps reconstruct `x`, causing the same-speaker cosine gap to triple (0.068 → 0.235 at `C=4`). Adding a gradient-reversal speaker adversary on top of `s` leaves all metrics within seed noise. Note that speaker-ID accuracy (0.28–0.45) remains above the 0.111 chance floor, so `s` reduces rather than eliminates identity leakage.
 
-5. **The speaker reference is what keeps identity out of z.** Remove s and z starts encoding the speaker: the same-speaker cosine gap triples (0.07 → 0.24) and the emotion gap shrinks (0.41 → 0.21–0.29). The reconstruction error *drops* (0.51 → 0.33–0.43), because spending rate on "who" is the cheapest way to reconstruct x when the decoder is not told. This is the architectural argument of the proposal, now measured.
-6. **An adversary adds nothing on top of s.** Gradient reversal leaves every number within seed noise. Once the decoder is told who is speaking, there is little speaker information left in z for the adversary to remove.
-7. **Seed noise is about ±0.015 on the emotion probe and ±0.03–0.06 on speaker-ID.** Differences among C ≤ 8 runs (0.46–0.50) are therefore within 2σ. The step up at C ≥ 16 (0.54–0.56) is real.
+### 3.2 RQ2: Present vs. Used Paralinguistics in End-to-End and Modular LLMs
 
-### RQ2: Is the information *present* in an end-to-end model, and is it *used*?
+Linear probing on Ultravox v0.6 ([ultravox_probe.json](../reports/results/ultravox_probe.json)) achieves 0.648 emotion accuracy at the audio-tower output and **0.539** on the 4096-d projected tokens fed directly into Llama-3.1-8B. Thus, emotion is strongly encoded in Ultravox's LLM input.
 
-**Present.** A linear probe on Ultravox v0.6's own audio tokens (mean-pooled) decodes the emotion of unseen speakers with **0.648** accuracy at the audio-tower output and **0.539** at the projector output, which is exactly the sequence the Llama backbone reads. The paralinguistic information therefore reaches the LLM's input at roughly the level of a 16-nat z.
+![Present vs used](../submission/media/figures/present_vs_used.png)
 
-**Used?** We ran the conflict-set evaluation: 282 items, of which 162 are real test-actor audio (set A) and 120 are held-out texts paired with test-actor z (set B). The judge is Qwen2.5-7B. Full table: [conflict_table.md](../reports/results/conflict_table.md).
+*Figure 6. Emotion decodable from each LLM's input versus emotion recoverable from its replies.*
 
-| system | rate | recoverability ↑ (chance 0.167) | appropriateness ↑ (1–5) | approp. on neutral items | distinct replies ↑ |
+![Conflict metrics](../submission/media/figures/conflict_metrics.png)
+
+*Figure 7. Conflict-set metrics across baselines and BhaavSetu capacities (282 items; Qwen2.5-7B judge).*
+
+| System | Rate (nats) | Recoverability ↑ | Appropriateness ↑ (1–5) | Approp. (neutral) | Distinct replies ↑ |
 |---|---:|---:|---:|---:|---:|
-| text_only | 0 | 0.167 | 3.64 | 4.70 | 0.17 |
-| **ultravox** (audio end to end, set A) | ∞ | **0.160** | **3.62** | 4.70 | 0.48 |
-| tag_pred (q_φ head → words) | ≤ 1.79 | 0.216 | 4.18 | 3.57 | 0.61 |
-| bhaavsetu@C1 | 1 | 0.174 | 4.01 | 3.85 | 0.64 |
-| bhaavsetu@C4 | 4 | 0.206 | 4.02 | 3.49 | 0.60 |
-| bhaavsetu@C16 | 16 | 0.177 | 4.13 | 3.81 | 0.66 |
-| tag_oracle (teacher) | — | 0.333 | 4.61 | 4.21 | 0.96 |
+| `text_only` | 0 | 0.167 | 3.64 | 4.70 | 0.17 |
+| `ultravox` (Set A, 162 items) | ∞ | **0.160** | **3.62** | 4.70 | 0.48 |
+| `tag_pred` (`q_φ` head → text) | ≤ 1.79 | 0.216 | 4.18 | 3.57 | 0.61 |
+| `bhaavsetu@C1` | 1 | 0.174 | 4.01 | 3.85 | 0.64 |
+| `bhaavsetu@C4` (3 seeds) | 4 | 0.199 ± 0.013 | 4.04 ± 0.03 | 3.83 ± 0.32 | 0.60 ± 0.01 |
+| `bhaavsetu@C16` | 16 | 0.177 | 4.13 | 3.81 | 0.66 |
+| `bhaavsetu@C4_nce` (bs 5) | 4 | 0.191 | 4.05 | 4.19 | 0.54 |
+| `tag_oracle` (teacher) | — | 0.333 | 4.61 | 4.21 | 0.96 |
 
-**Seeds and the contrastive variant (C = 4, all 282 items).**
+On the conflict set ([conflict_table.md](../reports/results/conflict_table.md)), Ultravox's recoverability (0.160) and appropriateness (3.62) match `text_only` (0.167 and 3.64): despite minor ASR phrasing differences (distinct rate 0.48), its replies do not adapt to user affect.
 
-| bridge | recoverability ↑ | appropriateness ↑ | approp. on neutral items | distinct replies ↑ |
-|---|---:|---:|---:|---:|
-| CE, batch 16: mean ± std over 3 seeds | 0.199 ± 0.013 | 4.04 ± 0.03 | 3.83 ± 0.32 | 0.60 ± 0.01 |
-| CE + InfoNCE (N = 2, λ = 0.1), batch 5 | 0.191 | 4.05 | 4.19 | 0.54 |
+Injecting `z` via `g_ψ` raises distinct replies to 0.60–0.66 and appropriateness to 4.01–4.13, approaching `tag_pred` (4.18). However, inspecting individual replies ([showcase_examples.md](../reports/results/showcase_examples.md)) shows a generic-empathy bias: neutral-item appropriateness drops from 4.70 to 3.49–3.85, and recoverability reaches only 0.174–0.206 (oracle: 0.333). With noisy per-clip `z`, cross-entropy training shifts every input toward the teacher's average sympathetic phrasing. Adding InfoNCE (`0.191` recov., `0.54` distinct) does not overcome this.
 
-1. **Present ≠ used: confirmed for Ultravox.** Its replies are indistinguishable from text-only on every judged metric (recoverability 0.160 vs 0.167; appropriateness 3.62 vs 3.64). Yet a linear probe reads 0.65 emotion accuracy from its audio encoder and 0.54 from the very tokens the LLM consumes. For the sentence *"That is exactly what happened"*, the angry, disgusted, fearful, happy and neutral readings all get the identical reply. End-to-end training on content-dominated data has taught the LLM to ignore the paralinguistic part of its input.
-2. **A few nats through g_ψ change the reply as often as an explicit emotion tag does.** The distinct-reply rate is 0.60–0.66 against 0.61 for tag_pred. Appropriateness rises from 3.64 to 4.0–4.1, about 85 % of the way to tag_pred (4.18). All of this happens with the LLM frozen and no emotion label anywhere at inference.
-3. **But what CE imitation learns is mostly *generic empathy*.** Recoverability from the reply is only 0.17–0.21; even the oracle reaches just 0.33 under this judge, so the task is hard. Appropriateness on *neutral* items falls (4.70 → 3.5–3.9). Reading the replies explains it: the bridge has moved every z toward the teacher's *average* style ("I'm so sorry to hear that…") and varies around it. With a noisy z, imitating the average teacher reply is the cheapest way to lower the cross-entropy. This motivates the contrastive objective below.
-4. **These findings are stable across seeds.** Over three seeds of the C = 4 bridge, recoverability, appropriateness and the distinct-reply rate vary by ±0.01–0.03. Appropriateness on neutral items is the noisy column (3.49–4.13).
-5. **The contrastive objective does not fix generic empathy.** Its judged metrics are inside the seed range, except that the distinct-reply rate is lower (0.54 vs 0.60) and appropriateness on neutral items is higher (4.19). That pattern means *less* delivery-specific variation, not more. RQ3 shows why on the likelihood side.
+### 3.3 RQ3: Per-Consumer Information Budget
 
-### RQ3: How many nats does each consumer use?
+![RQ3 budget](../submission/media/figures/rq3_budget.png)
 
-The z bus is shared. Each consumer can use at most C nats of it, and we measure how much it actually does use.
+*Figure 8. Judge-free mutual information bound `Î(reply; delivery | text)` on 276 held-out replies against capacity `C`.*
 
-![RQ3 budget](../reports/figures/rq3_budget.png)
-
-**LLM (judge-free, §2.7).** We scored 276 held-out teacher replies (texts never seen by g_ψ) under the six deliveries, using 4 unseen-speaker clips per emotion:
-
-| conditioning | Î(reply; delivery \| text), nats ↑ | 6-way acc | Î, z = emotion prototype |
+| Conditioning | `Î(reply; delivery \| text)` (nats) ↑ | 6-way acc | `Î` (prototype `z`) |
 |---|---:|---:|---:|
-| text only | 0 | 0.167 | — |
-| g_ψ, C = 1 | 0.135 ± 0.036 | 0.351 | 0.161 |
-| g_ψ, C = 4 | 0.171 ± 0.035 | 0.344 | 0.197 |
-| g_ψ, C = 16 | 0.271 ± 0.050 | 0.428 | 0.460 |
-| teacher (emotion as words) | 1.485 ± 0.029 | 0.888 | — |
+| `text_only` | 0.000 | 0.167 | — |
+| `g_ψ`, `C = 1` | 0.135 ± 0.036 | 0.351 | 0.161 ± 0.036 |
+| `g_ψ`, `C = 4` (3 seeds) | 0.167 ± 0.004 (seed std) | 0.326–0.344 | 0.117–0.197 |
+| `g_ψ`, `C = 16` | 0.271 ± 0.050 | 0.428 | **0.460 ± 0.046** |
+| `g_ψ`, `C = 4`, bs 5 CE control | 0.116 ± 0.039 | 0.304 | 0.160 ± 0.050 |
+| `g_ψ`, `C = 4`, bs 5 + InfoNCE | 0.079 ± 0.030 | 0.275 | 0.100 ± 0.032 |
+| `tag_oracle` (teacher) | 1.485 ± 0.029 | 0.888 | — |
 
-**C = 4 variants.** These separate training randomness, batch size and the contrastive term:
+**LLM consumer.** The likelihood bound `Î` ([llm_ce_summary.json](../reports/results/llm_ce_summary.json)) grows with `C` (0.135 → 0.167 → 0.271 nats), while `g_ψ` reduces matched reply NLL by 9.7–10.5 nats overall relative to step 0. Most of what `g_ψ` learns (~10 nats) is delivery-independent teacher style, and 0.14–0.27 nats capture delivery contrast. Evaluating with noise-free emotion prototypes nearly doubles `Î` at `C = 16` (0.460 nats, 0.525 accuracy), pointing to per-clip `q_φ` variance on unseen speakers as the primary bottleneck. The apparent drop under InfoNCE (0.079) is mostly explained by reducing batch size from 16 to 5 (control: 0.116), while the InfoNCE loss stays near chance (`log 3 ≈ 1.10`).
 
-| bridge (C = 4) | Î, nats ↑ | 6-way acc | matched NLL ↓ | NLL gain vs anchor |
+**Face consumer (150 validation clips, 4 guided steps).** Measuring both native emotion accuracy and `follow-z` (how often swapping `z` to another emotion prototype shifts the predicted face emotion away from the driving audio; [face_summary.csv](../reports/results/face_summary.csv)):
+
+| Model | `s_z` | Emotion acc ↑ | Follow-z ↑ | Latent MSE ↓ |
 |---|---:|---:|---:|---:|
-| CE, batch 16, 600 steps: 3 seeds | 0.171 / 0.167 / 0.164 (mean 0.167 ± 0.004) | 0.344 / 0.337 / 0.326 | 18.0 | 9.7–10.5 |
-| CE, batch 5, 1,200 steps (control) | 0.116 ± 0.039 | 0.304 | 17.76 | 10.5 |
-| CE + InfoNCE, batch 5, 1,200 steps | 0.079 ± 0.030 | 0.275 | 18.79 | 8.9 |
+| `flowavatar_base` (no CREMA-D fine-tune) | 1.0 | 0.487 | 0.100 | 0.736 |
+| `face_noz` control (`z` always dropped) | 1.0 | 0.473 | 0.113 | 0.729 |
+| `face_vib_C4` | 0.0 / 1.0 / 2.0 / 3.0 | 0.473 / 0.487 / 0.460 / 0.473 | 0.107 / 0.113 / 0.140 / 0.147 | 0.722–0.734 |
+| `face_vib_C16` | 0.0 / 1.0 / 2.0 / 3.0 | 0.447 / 0.480 / 0.500 / 0.493 | 0.107 / 0.120 / 0.133 / 0.193 | 0.726–0.737 |
 
-- **The LLM uses a small, growing fraction of the bus.** The emotion information reflected in the replies grows with capacity (0.14 → 0.17 → 0.27 nats), but it stays far below both the rate of z and the teacher's 1.49 nats. Prototype z, which removes per-clip encoder noise, roughly doubles Î at C = 16 (0.46). So part of the gap is q_φ's noise on single unseen-speaker clips, and part is the bridge.
-- **Most of what g_ψ learned is delivery-independent.** Relative to its text-only initial state, g_ψ lowers the reply NLL by about 10 nats per reply. Only 0.1–0.3 nats of that depends on *which* delivery was heard; the rest is the teacher's style. This is the likelihood-side view of the "generic empathy" finding in RQ2.
-- **Seed noise is small next to the capacity effect.** Three C = 4 seeds give Î = 0.167 ± 0.004 nats. The C = 4 → 16 step (+0.10 nats) is far outside that spread, although C = 16 is a single run with its own evaluation standard error of 0.05. The C = 1 → 4 step (+0.04) is within one evaluation standard error.
-- **Contrastive training is a negative result, and most of its apparent drop is the batch size.** Cutting the batch from 16 to 5 already lowers Î from 0.167 to 0.116. Adding InfoNCE lowers it further to 0.079, which is within one standard error, and costs 1 nat of matched NLL.
-  - The InfoNCE loss itself stays close to chance (≈ 1.0 against log 3 ≈ 1.10) for the whole run. With a single noisy unseen-speaker z per reply, the bridge cannot make the matched delivery reliably more likely than the mismatched ones. The only way left to lower the loss is to flatten the reply distribution.
-  - So the bottleneck is the *encoder's* per-clip reliability (q_φ's emotion head reads 0.34 on set A), not the bridge objective. Prototype z, which removes that noise, is the larger lever (0.46 at C = 16).
-- **Estimator note.** With a single clip per emotion the plug-in Î is *negative* (−0.03 to −0.15). The log-mean-exp over six heavy-tailed sequence likelihoods is dominated by the luckiest clip. Marginalising z over clips, which is the correct p(y | t, e′), fixes this. We keep the one-clip numbers in [llm_ce_summary.json](../reports/results/llm_ce_summary.json) as a cautionary row.
+![Face z strip](../submission/media/figures/face_z_strip.png)
 
-**Face (same 150 validation clips, 4 guided steps).** Two measures:
-- **emotion acc**: the generated face, driven by the clip's own audio, read by the latent classifier;
-- **follow-z**: z swapped for the prototype of a *different* emotion, and how often the face then reads as z's emotion rather than the audio's.
+*Figure 9. Swapping `z_agent` across all six emotion prototypes with fixed TTS audio and noise seed changes `64 × 64` mouth pixels by at most 2.7 / 255 on average.*
 
-| model | z used | emotion acc ↑ | follow-z ↑ | latent MSE |
-|---|---|---:|---:|---:|
-| flowavatar base (no CREMA-D fine-tune) | — | 0.487 | 0.100 | 0.736 |
-| no-z control (same fine-tune, z always dropped) | — | 0.473 | 0.113 | 0.729 |
-| z-model, C = 4, s_z = 1 / 2 / 3 | 4 nats | 0.487 / 0.460 / 0.473 | 0.113 / 0.140 / 0.146 | 0.725 |
-| z-model, C = 16, s_z = 1 / 2 / 3 | 16 nats | 0.480 / 0.500 / 0.493 | 0.120 / 0.133 / 0.193 | 0.728 |
-| z-model, C = 4 / 16, s_z = 0 (z ignored) | — | 0.473 / 0.447 | 0.106 / 0.106 | 0.735 |
+The face model draws essentially zero nats from `z`: emotion accuracy (0.46–0.50) and `follow-z` (0.11–0.15, with 0.193 at `C = 16, s_z = 3` within ~2σ of `n = 150` plus classifier noise) stay close to `face_noz` (0.473 / 0.113). Even though `c_ω` moves away from zero initialization and `z` slightly lowers velocity loss (0.4525 vs. 0.4542), `z` is computed from the exact same audio already provided to the DiT via WavLM features, leaving `I(z; face | audio) ≈ 0`.
 
-- **The face uses essentially none of the bus.**
-  - With z, emotion accuracy is 0.46–0.50. The no-z control is at 0.47 and the base model at 0.49.
-  - Every difference is inside the noise. That noise is ±0.04 binomial at n = 150, plus up to ±0.06 between two evaluation runs of the *same* model, because the latent classifier is retrained (see EXPERIMENTS E6).
-  - The face follows a swapped z on 0.11–0.15 of clips, against 0.11 for the no-z control.
-  - The one exception is C = 16 at the strongest z guidance (s_z = 3): 0.19. That is about 2σ in a single run, a hint at most.
-- **This is not a training failure.** c_ω is no longer at its zero initialisation (its last layer has weight norm 3.15), and the z-model's velocity loss is lower than the no-z control's (0.4525 vs 0.4542).
-- **It is an information argument.** In training, z = μ_φ(h) is computed from *the same audio* that the face already receives as WavLM features. So I(z; face | audio) ≈ 0: z can tell the face nothing that the audio has not already told it. The 64 × 64 mouth region also carries less affect than the full face. The flowavatar base model already reads 0.47 of the emotion from audio alone, against a 0.80 ceiling.
-- **Lesson for the bus.** A consumer only spends nats of z that are *not* redundant with its other inputs. The LLM gets text, which has no delivery, and uses 0.1–0.3 nats. The face gets audio, which contains the delivery, and uses about 0. To make the face follow z_agent when it is driven by neutral TTS audio (the demo case), training must decorrelate the two: pair one clip's video and z with another clip's audio, for example TTS re-synthesis of the transcript. We list this as Phase 2. In the demo, TalkingHead's mood carries the visible expression, and the flowavatar face carries lip-sync.
+### 3.4 RQ4: Few-Step Flow-Matching Face Distillation
 
-### RQ4: Does the z-conditioned face survive few-step sampling?
+Benchmarking 150 validation clips (latent emotion classifier ceiling 0.804 on 728 ground-truth clips) with CUDA-synchronized timing on an A6000:
 
-We evaluated 150 validation clips, generated from their own audio, identity and z. A latent-space emotion classifier, trained on ground-truth face latents, reads 0.805 on held-out ground truth: that is the ceiling. Latent MSE is measured against the ground-truth latents. Timings are per 8-frame window (320 ms of video) on an A6000, measured with CUDA synchronisation.
-
-| sampler | network passes / window | emotion acc ↑ | latent MSE ↓ | ms / window ↓ |
+| Sampler | Passes / window | Emotion acc ↑ | Latent MSE ↓ | Latency (ms / 320 ms window) ↓ |
 |---|---:|---:|---:|---:|
-| z-model, 4 Euler steps, CFG (s_a = 2, s_z = 2) | 12 | 0.460 | 0.722 | 24.3 |
-| z-model, 2 steps, same CFG | 6 | 0.473 | 0.702 | 12.2 |
-| z-model, 1 step, same CFG | 3 | 0.533 | 0.955 | 6.2 |
-| **reflow student, 1 step** | **1** | **0.513** | **0.592** | **2.1** |
-| reflow student, 2 steps | 2 | 0.493 | 0.611 | 4.1 |
-| reflow student, 4 steps | 4 | 0.480 | 0.644 | 8.2 |
+| Guided teacher (`C = 4`, 4 steps, CFG `s_a=2, s_z=2`) | 12 | 0.460 | 0.722 | 24.3 |
+| Guided teacher (2 steps) | 6 | 0.473 | 0.702 | 12.2 |
+| Guided teacher (1 step) | 3 | 0.533 | 0.955 | 6.2 |
+| **Reflow student (1 step)** | **1** | **0.513** | **0.592** | **2.1** |
+| Reflow student (2 steps) | 2 | 0.493 | 0.611 | 4.1 |
+| Reflow student (4 steps) | 4 | 0.480 | 0.644 | 8.2 |
 
-- **Yes, and distillation also improves fidelity.** The 1-step reflow student is **11.5× faster** than the 4-step guided teacher. It does not lose emotion accuracy (0.51 vs 0.46, within noise), and it lands *closer* to the ground-truth latents (MSE 0.59 vs 0.72).
-  - Naively cutting the teacher to one step breaks it: MSE 0.955, the worst of any sampler. Its emotion accuracy (0.53) does not show this. At n = 150 the classifier cannot separate the samplers (0.46–0.53), so latent MSE is the fidelity measure here.
-  - The gain therefore comes from straightening the paths, not from using fewer steps alone.
-  - Caveat: reflow trains toward the teacher's endpoint on straight paths, so a lower MSE partly reflects averaging. We have no sharpness or FVD metric to rule out mild blurring.
-- **Real time.** At 2.1 ms per 320 ms window, the network part of the face runs about 150× faster than real time, with guidance on z baked in. In the demo, the whole face path (WavLM features, sampler, VAE decode and JPEG, on a shared GPU) renders 1.7 s of speech in about 0.2 s once warm (about 2 s on the first, cold call). The demo therefore defaults to the 1-step student; sampling steps are a toggle (1 / 2 / 4).
-- **Evaluation history.** Two bugs were found and fixed; all rows above are from the third, corrected pass.
-  - Pass 1 had a sampler bug: with audio guidance on, the s_z = 1 shortcut scaled the z term by s_a. It was fixed in `cfm_z.euler_sample_z`.
-  - Pass 2 scored every model with C = 4 z, including the C = 16 face. It was fixed by giving each model its own encoder's z.
-  - Neither fix changes a conclusion. Both earlier passes are kept in `runs/face/`.
+![RQ4 speed vs fidelity](../submission/media/figures/rq4_speed_fidelity.png)
 
-### Voice: the weakest channel (no learned conditioning)
+*Figure 10. Inference time per 8-frame window vs. latent MSE to ground truth.*
 
-Kokoro has no z input, so the demo maps the agent's target emotion to a speaking rate and a style-vector blend toward a second Kokoro voice ([demo/affect.py](../demo/affect.py) `VOICE`). We synthesised the 12 CREMA-D sentences for each of the 6 targets, with the policy on and with it off ([bhaavsetu/eval/voice_policy.py](../bhaavsetu/eval/voice_policy.py), table in [voice_policy_table.md](../reports/results/voice_policy_table.md)).
+![Face samplers](../submission/media/figures/face_samplers.png)
 
-| target | duration (s), off → on | median F0 (Hz), off → on | F0 spread (st), off → on |
-|---|---|---|---|
-| sad | 1.57 → **1.84** | 211 → **182** | 2.93 → 2.64 |
-| happy | 1.57 → **1.43** | 211 → 206 | 2.93 → 2.67 |
-| angry | 1.57 → 1.49 | 211 → 206 | 2.93 → **3.44** |
-| fear | 1.57 → 1.57 | 211 → **191** | 2.93 → 2.57 |
+*Figure 11. Angry validation clip sampled with the 4-step teacher, naive 1-step teacher (washed out, MSE 0.955), and 1-step reflow student (sharp lip motion at 2.1 ms).*
 
-- **The policy moves prosody in the expected direction** for sad (slower, lower pitch) and angry (wider pitch range).
-- **q_φ cannot verify it.** We fed the agent's voice back through the same encoder that reads the user, closing the loop on one z space. q_φ labels *every* Kokoro utterance "angry", with or without the policy: P(target) is 0.167 off and 0.170 on, which is chance.
-  - Synthetic speech is out of domain for an encoder trained on 73 CREMA-D actors.
-  - So the voice channel carries z only through hand-set knobs, and our own metric cannot detect it. This is the strongest argument for the Phase-2 item: a TTS trained to take z directly (F5-TTS + LoRA, distilled with MeanFlow), with the read-back as its training-time consistency loss.
+Online reflow delivers an 11.5× speedup over the 4-step guided teacher (2.1 ms vs. 24.3 ms), preserves emotion accuracy (0.513 vs. 0.460), and improves latent MSE (0.592 vs. 0.722), whereas cutting the un-distilled teacher to 1 step degrades output quality (MSE 0.955). One caveat is that L2 regression toward deterministic teacher endpoints can slightly smooth fine motion, and no perceptual video metric such as FVD was computed.
 
-### Demo: the whole loop, live
+### 3.5 Voice Policy and Live Demo
 
-`demo/server.py` (port 5004) runs the full cascade in one process, with the frozen Llama shared between the Ultravox and BhaavSetu modes:
+Testing Kokoro's rule-based prosody policy across 12 CREMA-D sentences × 6 targets ([voice_policy_table.md](../reports/results/voice_policy_table.md)) confirms shifts in duration and F0 (`sad`: 1.57 → 1.84 s, median F0 211 → 182 Hz; `happy`: 1.57 → 1.43 s; `angry`: F0 spread 2.93 → 3.44 st). However, feeding synthesized Kokoro audio back into `q_φ` gives chance read-back accuracy (0.167 off vs. 0.170 on) because `q_φ` predicts *angry* for nearly all synthetic clips due to domain shift from acted human speech.
 
-  mic/VAD → Whisper + q_φ → LLM → Kokoro → avatar
+![Voice policy](../submission/media/figures/voice_policy.png)
 
-- **Toggles:**
-  - LLM mode: text-only / tag / bhaavsetu / ultravox;
-  - avatar: TalkingHead 3-D / flowavatar;
-  - agent policy: empathic / mirror;
-  - face sampling steps.
-- **Live readout:** the UI shows the affect reading (emotion bars and the KL of z in nats) and per-stage latency.
-- **Defaults:** the C = 16 bridge, which has the highest held-out Î, and the 1-step reflow face. The face's z_agent comes from the q_φ the face was trained with (C = 4), so the bridge can be swapped independently.
-- **"Same words, two moods":** a replay button plays a CREMA-D *test-speaker* clip of a chosen sentence and emotion. It uses the dataset transcript in place of ASR.
-- **Disclosure: replay is curated.** It prefers clips that q_φ reads as the requested emotion: only 34 % (C = 4 encoder) to 39 % (C = 16) of test clips qualify, the same unseen-speaker accuracy as in RQ1. Without this, most replayed clips are misread, and the comparison shows nothing. The affect reading itself is still computed live, from the audio.
+*Figure 12. Duration and median F0 changes under the Kokoro voice policy.*
 
-**End-to-end check** (`demo/e2e_test.py`). An angry and a happy test-speaker reading of *"That is exactly what happened"* go through the real WebSocket turn loop, with a fresh conversation per turn.
-
-| mode | reply to the angry reading | reply to the happy reading |
-|---|---|---|
-| text-only | "Oh no, sounds like you're having a bit of déjà vu! …" | *identical* |
-| tag | "Oh no, I'm so sorry to hear that. …" | "Oh, I'm so glad I was right! What's got you beaming like that?" |
-| bhaavsetu (C = 16) | "I can tell you're really **frustrated** about this. …" | "I can tell you're really **upset** about this. …" |
-| bhaavsetu (C = 4) | "I can tell you're really upset about this. …" | *identical* |
-| ultravox | "I'm so glad I understood you correctly. …" | "I'm glad I was able to understand you correctly. …" |
-
-- The required checks pass: text-only is identical across deliveries; q_φ reads both clips correctly; and in the expressive modes the voice and face policy changes (happy: Kokoro speed 1.06 and a style blend (up to 35 %, scaled by confidence) toward the af_bella voice, with a happy z_agent for the face).
-- **On the reply, the demo reproduces the RQ2 finding rather than hiding it.**
-  - The bridges respond with negative-valence empathy to the happy reading. C = 16 changes the wording, and C = 4 does not change it at all.
-  - Only the explicit tag gets the valence right.
-  - Ultravox, given the raw audio, changes wording but not stance.
-- **Latency** (A6000, all models resident, about 23 GB):
-
-| stage | measured |
-|---|---|
-| q_φ read (WavLM + encoder) | ≈ 50 ms (480 ms on the first, cold turn) |
-| LLM time to first token | 100–110 ms (bhaavsetu), 190–280 ms (ultravox / tag), 280–550 ms (text) |
-| Kokoro, first sentence | 0.86–1.9 s |
-| flowavatar, first frame after its audio chunk | 77–170 ms (1 step) |
-
-  Kokoro synthesis of the first sentence dominates the time to first audio. Streaming TTS is the obvious next optimisation.
+The full system runs interactively in `demo/server.py` (port 5004, ~23 GB VRAM) with toggles across all four LLM modes, TalkingHead 3D vs. 1/2/4-step FlowAvatar, empathic vs. mirror policy, two personas (`companion` and `support`), and a live affect/rate meter. Held-out clip replay samples from clips correctly classified by `q_φ` (34–39% of test clips). End-to-end WebSocket checks (`demo/e2e_test.py`) on angry vs. happy readings of *"That is exactly what happened"* mirror the conflict-set results, with warm stage latencies of ~50 ms (`q_φ`), 100–110 ms LLM time-to-first-token (`bhaavsetu`), 0.86–1.9 s for Kokoro first-sentence synthesis, and 77–170 ms for the first FlowAvatar frame after audio arrives. Recorded turn videos are available in [SHOWCASE.md](../submission/SHOWCASE.md).
 
 ---
 
-## 4. Traceability to the proposal
+## 4. Discussion, Limitations, and Future Work
 
-The full table is in [PROBLEM_STATEMENT_v2.md §7](PROBLEM_STATEMENT_v2.md). In short:
-- blocks 1–3 and every proposed evaluation (conflict set, preservation, speaker leakage, R–D) are delivered as proposed;
-- block 4's flow-matching ℓ_style objective and few-step sampling are delivered on the **face** decoder instead of the TTS;
-- block 5 (the animation extension) is promoted to core.
+Three practical lessons stand out from these experiments:
+1. **Representation probing is not behavioral verification.** Ultravox's projected audio tokens encode emotion at 0.539 accuracy, yet its responses remain affect-blind on conflict items. Output-level conflict sets and likelihood bounds (`Î`) are needed to verify that a model actually uses paralinguistic cues.
+2. **A shared latent is only used where it is non-redundant.** The LLM lacks prosody in text and extracts 0.14–0.27 nats (0.46 with prototypes) from `z`. The face DiT receives the same WavLM audio used to build `z` and therefore ignores `z`. To drive facial affect from `z_agent` under neutral TTS audio, Stage 3 training must decorrelate audio and expression (e.g., pairing expressive video and `z` with neutral TTS audio).
+3. **Per-clip encoder noise limits soft-prompt imitation.** Rate control cleanly trades emotion accuracy against speaker leakage, but noisy single-clip `z` causes cross-entropy training to default toward generic empathy. Improving `q_φ` reliability (as indicated by the prototype gap) appears more effective than contrastive LLM objectives.
 
-## 5. Limitations and Phase 2
+### Limitations and Next Steps
+- **Dataset and judges:** CREMA-D contains acted English sentences that are lexically neutral; spontaneous affect, sarcasm, and Indic languages remain untested. Conflict-set scoring uses one LLM judge (Qwen2.5-7B) alongside `Î` without human evaluation, and multi-seed runs were limited to Stage 1 (`C = 2, 8`) and Stage 2 (`C = 4`).
+- **Residual identity leakage:** Speaker-ID probing stays ~3× above chance, so compact `z` provides a bandwidth constraint rather than strict anonymization.
+- **Data attribution:** CREMA-D is used under ODbL v1.0; sample clips and actor 1001 portrait frames in `submission/media/` are strictly for academic illustration ([LICENSES.md](LICENSES.md)). All models run locally on open weights.
+- **Future work:** (1) Train a `z`-conditioned flow-matching TTS (F5-TTS + LoRA + MeanFlow) with `q_φ` read-back consistency; (2) decorrelate face training using neutral-audio/expressive-video pairs; (3) extend to Expresso and Indic emotional speech; and (4) preference-tune `g_ψ` on human empathy ratings.
 
-**Limitations**
-- **Acted, English, 12 sentences.** CREMA-D gives a clean conflict set, but its emotions are acted and exaggerated, and the sentences are lexically neutral by design. Two things remain untested: spontaneous affect, and texts whose words contradict the tone (sarcasm). The proposal's target users speak Indian English and Indic languages, which CREMA-D does not cover.
-- **Teacher-bounded content.** g_ψ is trained to imitate a privileged teacher, the same frozen LLM told the true emotion. So the bridge can at best match `tag_oracle`, and "what an empathic reply is" is inherited from Llama-3.1-8B's prior, not learned from human preference data.
-- **Judge-based content metrics.** Recoverability and appropriateness come from one LLM judge (Qwen2.5-7B) with no human ratings. The judge-free Î metric (§2.7) is the cross-check, but it is also model-based.
-- **Speaker leakage is reduced, not removed.** z still identifies the test speaker about 3× above chance (§RQ1), so the privacy claim is a *rate* argument (a few nats cannot carry a voiceprint), not a guarantee.
-- **The voice channel is not learned.** See the voice section above.
-- **The face is a 64×64 mouth crop of one portrait identity**, scored by a classifier trained on CREMA-D crops. TalkingHead carries the full-face expression, but only through a hand-written mood mapping.
-- **Seeds.** There are 3 seeds for stage 1 (at C = 2 and 8) and for the C = 4 bridge. Other bridge capacities, the contrastive bridge and all face models are single runs. The C = 4 seed spread is small on every metric except appropriateness on neutral items (±0.32). Differences on that column, including the contrastive bridge's, should not be over-read.
-
-**Phase 2**
-1. **A z-conditioned flow-matching TTS**, as in the original block 4: F5-TTS + LoRA on z, distilled to 1–2 steps with MeanFlow. Its training loss would include the q_φ read-back loss shown above.
-2. **Expresso** (the Week-1 harness is ready) and an Indic emotional-speech corpus, for spontaneous and multilingual affect.
-3. **Preference-tuning g_ψ** on human empathy ratings, instead of teacher imitation.
-4. **On-device q_φ.** The encoder is 0.37 M parameters on top of WavLM-base-plus, so the "transcript + a few nats" edge split of [PRODUCT.md](PRODUCT.md) can be shipped.
+---
 
 ## References
 
-- Burgess et al., *Understanding disentangling in β-VAE*, 2018 (capacity-controlled objective).
-- Alemi et al., *Deep Variational Information Bottleneck*, ICLR 2017.
-- Lester et al., *The Power of Scale for Parameter-Efficient Prompt Tuning*, EMNLP 2021.
-- Vapnik & Vashist, *Learning using privileged information*, 2009.
-- Lipman et al., *Flow Matching for Generative Modeling*, ICLR 2023; Liu et al., *Rectified Flow*, ICLR 2023.
-- Ho & Salimans, *Classifier-Free Diffusion Guidance*, 2022.
-- Peebles & Xie, *Scalable Diffusion Models with Transformers (DiT)*, ICCV 2023.
-- Chen et al., *WavLM*, IEEE JSTSP 2022.
-- Cao et al., *CREMA-D*, IEEE TAFFC 2014.
-- Fixie.ai, *Ultravox*, 2024–25; Meta, *Llama 3.1*, 2024; Qwen team, *Qwen2.5*, 2024.
-- Ganin & Lempitsky, *Unsupervised Domain Adaptation by Backpropagation* (GRL), ICML 2015.
+- Alemi, A., Fischer, I., Dillon, J., & Murphy, K. (2017). Deep Variational Information Bottleneck. *ICLR*.
+- Burgess, C. P., et al. (2018). Understanding disentangling in β-VAE. *arXiv:1804.03599*.
+- Cao, H., et al. (2014). CREMA-D: Crowd-sourced Emotional Multimodal Actors Dataset. *IEEE Trans. Affective Computing*.
+- Chen, S., et al. (2022). WavLM: Large-Scale Self-Supervised Pre-Training for Full Stack Speech Processing. *IEEE JSTSP*.
+- Chen, Y., et al. (2024). F5-TTS: A Fairytaler that Fakes Fluent and Faithful Speech with Flow Matching. *arXiv:2410.06885*.
+- Chu, Y., et al. (2023). Qwen-Audio. *arXiv:2311.07919*.
+- Fixie.ai (2024–2025). Ultravox v0.6.
+- Ganin, Y., & Lempitsky, V. (2015). Unsupervised Domain Adaptation by Backpropagation. *ICML*.
+- Ho, J., & Salimans, T. (2022). Classifier-Free Diffusion Guidance. *NeurIPS Workshop*.
+- Lester, B., Al-Rfou, R., & Constant, N. (2021). The Power of Scale for Parameter-Efficient Prompt Tuning. *EMNLP*.
+- Li, X. L., & Liang, P. (2021). Prefix-Tuning: Optimizing Continuous Prompts for Generation. *ACL*.
+- Lin, G.-T., et al. (2024a). ParalinGPT. *ICASSP*.
+- Lin, G.-T., et al. (2024b). Advancing Large Language Models to Capture Varied Speaking Styles. *ACL*.
+- Lipman, Y., et al. (2023). Flow Matching for Generative Modeling. *ICLR*.
+- Liu, X., Gong, C., & Liu, Q. (2023). Flow Straight and Fast: Rectified Flow. *ICLR*.
+- Meta AI (2024). Llama 3.1.
+- Peebles, W., & Xie, S. (2023). Scalable Diffusion Models with Transformers (DiT). *ICCV*.
+- Peng, Z., et al. (2023). EmoTalk. *ICCV*.
+- Qian, K., et al. (2019). AutoVC. *ICML*; Qian, K., et al. (2020). SpeechSplit. *ICML*.
+- Qwen Team (2024). Qwen2.5.
+- Tang, C., et al. (2024). SALMONN. *ICLR*.
+- van den Oord, A., et al. (2018). Representation Learning with Contrastive Predictive Coding. *arXiv:1807.03748*.
+- Vapnik, V., & Vashist, A. (2009). Learning using privileged information. *Neural Networks*.
+- Zhang, D., et al. (2023). SpeechGPT. *EMNLP Findings*; Zhang, W., et al. (2023). SadTalker. *CVPR*.
+- Zheng, L., et al. (2023). Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena. *NeurIPS*.

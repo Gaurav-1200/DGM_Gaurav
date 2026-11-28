@@ -5,6 +5,11 @@
 - CREMA-D (Cao et al., 2014; 91 actors, 7,442 clips), used for every v2 experiment and the demo clips
   - Released under the Open Database License (ODbL v1.0); its contents are under the Database Contents License. Cite: H. Cao et al., "CREMA-D: Crowd-sourced Emotional Multimodal Actors Dataset", IEEE Trans. Affective Computing, 2014.
   - The face shards (mouth-crop video) were prepared in the author's flowavatar project from the CREMA-D video release.
+  - Media included in `submission/media/`, for research illustration only:
+    - audio of three test-speaker clips (actors 1042, 1048, 1060, sentence TIE), inside the recorded demo turns;
+    - the avatar portrait, a frame of CREMA-D actor 1001, and the mouth crops generated in that actor's likeness.
+
+    These remain under CREMA-D's licence terms.
 
 ## Models
 
